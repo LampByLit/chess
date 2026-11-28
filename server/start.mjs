@@ -13,13 +13,6 @@ if (!binary) {
 }
 
 const engine = createEngine(binary)
-try {
-  await engine.ready
-} catch (error) {
-  console.error(error instanceof Error ? error.message : error)
-  process.exit(1)
-}
-
 const api = createApi(engine)
 const port = Number(process.env.PORT) || 8080
 const dist = resolve('dist')
@@ -39,4 +32,8 @@ const server = createServer((req, res) => {
 
 server.listen(port, () => {
   console.log(`Court Chess Reign listening on ${port}`)
+})
+
+engine.ready.catch((error) => {
+  console.error(error instanceof Error ? error.message : error)
 })

@@ -113,7 +113,7 @@ export function createApi(engine) {
   return async function handle(req, res) {
     const url = new URL(req.url ?? '/', 'http://localhost')
     if (req.method === 'GET' && url.pathname === '/api/health') {
-      send(res, engine ? 200 : 503, { ok: Boolean(engine), engine: Boolean(engine) })
+      send(res, engine ? 200 : 503, { ok: Boolean(engine), engine: Boolean(engine?.booted) })
       return
     }
     if (req.method !== 'POST') {

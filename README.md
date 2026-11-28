@@ -20,7 +20,7 @@ The model only speaks. It does not choose moves, deaths, or treaties. Put `DEEPS
 
 ## Railway
 
-Connect this repository. Railway builds the Dockerfile, which compiles the Stockfish sources in `stockfish/stockfish` and serves the site and `/api` on one port.
+Connect this repository. Railway builds the Dockerfile, which downloads the Stockfish 19 Linux binary and serves the site and `/api` on one port. Leave `STOCKFISH_PATH` unset.
 
 Set `DEEPSEEK_API_KEY` in the service variables if you want the Hand to speak. The rest of the court runs without it.
 

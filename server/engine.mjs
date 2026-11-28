@@ -114,6 +114,7 @@ export function createEngine(binary) {
     return parseAnalysis(output)
   }
 
+  let booted = false
   const readyEngine = (async () => {
     const intro = await send('uci', (line) => line === 'uciok', 30000)
     for (const line of intro) {
@@ -121,19 +122,27 @@ export function createEngine(binary) {
       if (option) options.set(option.name, option)
     }
     if (options.has('Threads')) child.stdin.write('setoption name Threads value 1\n')
-    if (options.has('Hash')) child.stdin.write('setoption name Hash value 64\n')
+    if (options.has('Hash')) child.stdin.write('setoption name Hash value 16\n')
     await ready()
     child.stdin.write('ucinewgame\n')
     await ready()
+    booted = true
   })()
 
   return {
     ready: readyEngine,
+    get booted() {
+      return booted
+    },
     analyze(fen, multipv = 4) {
-      return enqueue(() => go(fen, { elo: null, multipv, movetime: 650 }))
+      return enqueue(async () => {
+        await readyEngine
+        return go(fen, { elo: null, multipv, movetime: 650 })
+      })
     },
     best(fen, elo) {
       return enqueue(async () => {
+        await readyEngine
         const lines = await go(fen, { elo, multipv: 1, movetime: 450 })
         return lines[0]?.move ?? ''
       })

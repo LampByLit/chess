@@ -56,9 +56,32 @@ export default function App() {
   }, [reign])
 
   useEffect(() => {
-    fetch('/api/health')
-      .then((response) => setEngine(response.ok ? 'ready' : 'missing'))
-      .catch(() => setEngine('missing'))
+    let stop = false
+    async function watchEngine() {
+      for (let attempt = 0; attempt < 40 && !stop; attempt += 1) {
+        try {
+          const response = await fetch('/api/health')
+          const data = (await response.json()) as { engine?: boolean }
+          if (!response.ok) {
+            setEngine('missing')
+            return
+          }
+          if (data.engine) {
+            setEngine('ready')
+            return
+          }
+          setEngine('starting')
+        } catch {
+          setEngine('missing')
+          return
+        }
+        await new Promise((resolve) => setTimeout(resolve, 1500))
+      }
+    }
+    void watchEngine()
+    return () => {
+      stop = true
+    }
   }, [])
 
   function commit(next: Reign) {
