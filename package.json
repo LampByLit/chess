@@ -12,7 +12,10 @@
     "preview": "vite preview"
   },
   "dependencies": {
+    "@dicebear/adventurer": "^9.4.2",
+    "@dicebear/core": "^9.4.2",
     "chess.js": "^1.4.0",
+    "jsfxr": "^1.4.1",
     "react": "^19.1.0",
     "react-dom": "^19.1.0"
   },

@@ -28,11 +28,14 @@ import { clearReign, loadReign, saveReign } from './sim/save'
 import { moodLevel } from './sim/mood'
 import { traditionById } from './sim/traditions'
 import type { Reign } from './sim/types'
-import { labelOf, officeTitle } from './sim/types'
+import { OFFICES, labelOf, officeTitle } from './sim/types'
 import { Board } from './ui/Board'
 import { Portrait } from './ui/Portrait'
 
 type ChatLine = { role: 'user' | 'assistant' | 'chronicle'; content: string }
+type CourtSort = 'rank' | 'elo' | 'influence' | 'lives' | 'mood' | 'name'
+
+const MOOD_ORDER = ['furious', 'angry', 'upset', 'neutral', 'happy']
 
 function freshReign(): Reign {
   return createReign(Date.now() % 1_000_000_000)
@@ -50,6 +53,7 @@ export default function App() {
   const [chat, setChat] = useState<ChatLine[]>([])
   const [words, setWords] = useState(0)
   const [closed, setClosed] = useState(false)
+  const [sortBy, setSortBy] = useState<CourtSort>('rank')
 
   useEffect(() => {
     reignRef.current = reign
@@ -229,7 +233,10 @@ export default function App() {
   if (!reign) {
     return (
       <main className="gate">
-        <p className="eyebrow">Court Chess Reign</p>
+        <p className="eyebrow">
+          <img src="/chess-board.png" alt="" width="28" height="28" />
+          Court Chess Reign
+        </p>
         <h1>A court that keeps its own chronicle.</h1>
         <button type="button" onClick={startNew}>
           Open a reign
@@ -250,7 +257,10 @@ export default function App() {
     <div className="shell">
       <header className="top">
         <div>
-          <p className="eyebrow">Court Chess Reign</p>
+          <p className="eyebrow">
+            <img src="/chess-board.png" alt="" width="28" height="28" />
+            Court Chess Reign
+          </p>
           <h1>
             Battle {reign.battle} · {attackerElo(reign.battle)} Elo
           </h1>
@@ -355,8 +365,21 @@ export default function App() {
         </section>
 
         <aside className="court">
-          <h2>The court</h2>
-          {reign.people.map((person) => {
+          <div className="court-head">
+            <h2>The court</h2>
+            <label>
+              Sort
+              <select value={sortBy} onChange={(event) => setSortBy(event.target.value as CourtSort)}>
+                <option value="rank">Rank</option>
+                <option value="elo">Elo</option>
+                <option value="influence">Influence</option>
+                <option value="lives">Lives</option>
+                <option value="mood">Mood</option>
+                <option value="name">Name</option>
+              </select>
+            </label>
+          </div>
+          {orderedCourt(reign, sortBy).map((person) => {
             const suggestion = reign.suggestions.find((item) => item.personId === person.id)
             return (
               <article key={person.id} className={person.id === reign.handId ? 'card hand' : 'card'}>
@@ -421,8 +444,28 @@ export default function App() {
           ) : null}
         </aside>
       </div>
+      <p className="credit">
+        Portraits by Lisa Wischofsky. Chess board icon from{' '}
+        <a href="https://www.flaticon.com/free-icon/chess-board_8246334">Flaticon</a>.
+      </p>
     </div>
   )
+}
+
+function orderedCourt(reign: Reign, sortBy: CourtSort) {
+  return [...reign.people].sort((a, b) => {
+    const name = labelOf(a).localeCompare(labelOf(b))
+    if (sortBy === 'elo') return b.elo - a.elo || name
+    if (sortBy === 'influence') return b.influence - a.influence || name
+    if (sortBy === 'lives') return b.lives - a.lives || b.elo - a.elo || name
+    if (sortBy === 'name') return name
+    if (sortBy === 'mood') {
+      return MOOD_ORDER.indexOf(moodLevel(a, reign)) - MOOD_ORDER.indexOf(moodLevel(b, reign)) || name
+    }
+    const rankA = OFFICES.findIndex((office) => office.office === a.office)
+    const rankB = OFFICES.findIndex((office) => office.office === b.office)
+    return rankA - rankB
+  })
 }
 
 function Chronicle({ title, events }: { title: string; events: { id: number; text: string }[] }) {
