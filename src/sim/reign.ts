@@ -1,0 +1,1195 @@
+import { Chess, type Square } from 'chess.js'
+import { renderTemplate } from './form'
+import { moodLevel, rivalId } from './mood'
+import { inventName } from './names'
+import { createRng } from './rng'
+import { suggest } from './suggest'
+import { TRADITIONS, lexicon, traditionById, type Tradition } from './traditions'
+import {
+  type BattleEnd,
+  type Bias,
+  type ChronicleEvent,
+  type Faction,
+  type FormalAct,
+  type Pawn,
+  type Person,
+  type Piece,
+  type Reign,
+  type Scene,
+  type TreatyChoice,
+  MAX_RESIGNATIONS,
+  OFFICES,
+  START_FEN,
+  labelOf,
+  officeTitle,
+} from './types'
+
+const FILES = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h']
+const BIASES: Bias[] = ['hawk', 'steward', 'duelist', 'zealot']
+const BADGES = ['bar', 'chevron', 'pale', 'cross'] as const
+const INFLUENCE: Record<Piece, number> = { k: 48, q: 52, r: 44, b: 40, n: 36, p: 20 }
+
+export function attackerElo(battle: number): number {
+  const table = [2500, 2560, 2640, 2720, 2800, 2880, 2960, 3080]
+  if (battle <= 1) return table[0] ?? 2500
+  if (battle <= 8) return table[battle - 1] ?? 3080
+  return Math.min(3190, 3080 + (battle - 8) * 40)
+}
+
+export function effectiveElo(reign: Reign): number {
+  const eased = Math.max(2200, attackerElo(reign.battle) - reign.eloRelief)
+  if (reign.battle >= 8) return Math.max(3000, eased)
+  return eased
+}
+
+export function personById(reign: Reign, id: string): Person | undefined {
+  return reign.people.find((person) => person.id === id)
+}
+
+export function canResign(reign: Reign): boolean {
+  return reign.phase === 'play' && reign.resignationsLeft > 0
+}
+
+export function bondAvailable(reign: Reign): boolean {
+  return reign.factions.length > 1 && reign.treatyTaken - reign.treatyLost >= 1
+}
+
+function say(
+  reign: Reign,
+  name: string,
+  scene: Scene,
+  template: string,
+  ctx: Record<string, string>,
+  voiceId?: string,
+): ChronicleEvent {
+  const voice = traditionById(voiceId || reign.tradition)
+  const rng = createRng(reign.rng)
+  const full = { ...lexicon(voice), ...ctx }
+  let text = renderTemplate(template, full, () => rng.next())
+  const tail = voice.tails[name]
+  if (tail) text = `${text} ${renderTemplate(tail, full, () => rng.next())}`
+  reign.rng = rng.state
+  const event: ChronicleEvent = {
+    id: reign.nextId++,
+    name,
+    battle: reign.battle,
+    scene,
+    text,
+  }
+  reign.events.push(event)
+  return event
+}
+
+function addGrievance(reign: Reign, fromId: string, toId: string, amount: number) {
+  const person = personById(reign, fromId)
+  if (!person || !toId || fromId === toId) return
+  person.grievance[toId] = (person.grievance[toId] ?? 0) + amount
+}
+
+function living(reign: Reign): Person[] {
+  return reign.people.filter((person) => person.alive && !person.exiled)
+}
+
+export function createReign(seed: number): Reign {
+  const rng = createRng(seed)
+  const used = new Set<string>()
+  const tradition = rng.pick(TRADITIONS)
+  const factions: Faction[] = [0, 1].map((index) => ({
+    id: `house-${index}`,
+    name: `House ${inventName(rng, used)}`,
+    hue: rng.int(360),
+    badge: BADGES[index % BADGES.length] ?? 'bar',
+  }))
+  const people: Person[] = OFFICES.map((office, index) => {
+    const atk = attackerElo(1)
+    const spread = office.piece === 'q' ? rng.int(80) : 40 + rng.int(140)
+    return {
+      id: `major-${index + 1}`,
+      name: inventName(rng, used),
+      called: '',
+      office: office.office,
+      piece: office.piece,
+      home: office.home,
+      lives: 2,
+      elo: atk - spread,
+      bias: BIASES[index % BIASES.length] ?? 'steward',
+      factionId: factions[index % 2]?.id ?? 'house-0',
+      influence: (INFLUENCE[office.piece] ?? 40) + rng.int(6),
+      grievance: {},
+      loyalty: 40 + rng.int(30),
+      ignoredStreak: 0,
+      battlesSinceHeeded: 0,
+      exiled: false,
+      returnBattle: 0,
+      alive: true,
+      fromPawnship: false,
+      pawnFile: '',
+      pawnOriginId: '',
+      scars: 0,
+      weights: {},
+      periods: [{ name: 'of the first court', role: BIASES[index % BIASES.length] ?? 'steward' }],
+    }
+  })
+  const pawns: Pawn[] = FILES.map((file, index) => ({
+    id: `pawn-${file}-1`,
+    name: inventName(rng, used),
+    called: '',
+    file,
+    home: `${file}2`,
+    noticed: false,
+    promotedOnBoard: false,
+    bonusLives: 0,
+    distinguished: [],
+    bias: BIASES[index % BIASES.length] ?? 'hawk',
+    factionId: factions[index % 2]?.id ?? 'house-0',
+    elo: attackerElo(1) - 220 - rng.int(40),
+    heir: false,
+  }))
+  const reign: Reign = {
+    version: 1,
+    seed,
+    rng: rng.state,
+    battle: 1,
+    resignationsLeft: MAX_RESIGNATIONS,
+    standing: 40,
+    morale: 60,
+    people,
+    pawns,
+    factions,
+    events: [],
+    nextId: 1,
+    attacker: { name: '', elo: 2500, reason: '', stake: '', conflict: tradition.id },
+    enemyName: `${inventName(rng, used)} of ${inventName(rng, used)}`,
+    tradition: tradition.id,
+    lastConflict: '',
+    handId: '',
+    commandsLeft: 0,
+    feud: null,
+    oath: null,
+    overmightyId: '',
+    sentAbroadId: '',
+    abroadCooldown: 0,
+    eloRelief: 0,
+    phase: 'council',
+    endReason: '',
+    fen: START_FEN,
+    occupants: {},
+    capturedMajorIds: [],
+    discourseHeld: false,
+    discourseMoves: 0,
+    privateCounsel: [],
+    lastLines: [],
+    suggestions: [],
+    heededIds: [],
+    lastHeardId: '',
+    treatyTaken: 0,
+    treatyLost: 0,
+    pendingPromotion: false,
+    lastResult: '',
+    protectorId: '',
+    monumentThisBattle: false,
+    bondStruck: false,
+  }
+  reign.rng = rng.state
+  say(
+    reign,
+    'ReignOpened',
+    'council',
+    '<house> keeps eight officers of the <court>, and the pawnship waits beneath them. <banner>',
+    { house: reign.factions[0]?.name ?? 'The court' },
+  )
+  composeBattle(reign)
+  return reign
+}
+
+function placeCourt(reign: Reign) {
+  const occupants: Record<string, string> = {}
+  for (const person of reign.people) {
+    if (person.alive) occupants[person.home] = person.id
+  }
+  for (const pawn of reign.pawns) occupants[pawn.home] = pawn.id
+  reign.occupants = occupants
+  reign.fen = START_FEN
+}
+
+function pickFeud(reign: Reign): { a: string; b: string } | null {
+  const council = living(reign).filter((person) => person.id !== reign.sentAbroadId)
+  let best: { a: string; b: string } | null = null
+  let heat = -1
+  for (const a of council) {
+    for (const b of council) {
+      if (a.id >= b.id) continue
+      const cross = a.factionId !== b.factionId ? 2 : 0
+      const value = (a.grievance[b.id] ?? 0) + (b.grievance[a.id] ?? 0) + cross
+      if (value > heat) {
+        heat = value
+        best = { a: a.id, b: b.id }
+      }
+    }
+  }
+  return best
+}
+
+function nextConflict(reign: Reign): Tradition {
+  const rng = createRng(reign.rng)
+  const pool = TRADITIONS.filter((item) => item.id !== reign.lastConflict)
+  const chosen = rng.pick(pool.length > 0 ? pool : TRADITIONS)
+  reign.rng = rng.state
+  reign.lastConflict = chosen.id
+  return chosen
+}
+
+function warReason(reign: Reign, voice: Tradition): { reason: string; stake: string } {
+  const rng = createRng(reign.rng)
+  const fill = (template: string, extra: Record<string, string>) =>
+    renderTemplate(template, { ...lexicon(voice), ...extra }, () => rng.next())
+  const exile = reign.people.find((person) => person.exiled)
+  let reason = fill('<blood>', {})
+  let stake = `the ${voice.lord}`
+  if (exile) {
+    reason = `${labelOf(exile)} rides with the enemy`
+    stake = `the office of ${officeTitle(exile.office)}`
+  } else {
+    const broken = [...reign.events].reverse().find((event) => event.name === 'OathBroken')
+    if (broken && broken.battle >= reign.battle - 1) {
+      reason = fill('a <oathword> was broken in the <council>', {})
+    } else if (reign.morale < 45 && reign.battle > 1) {
+      reason = fill('the last defeat left the <court> without respect', {})
+    } else if (reign.events.some((event) => event.name === 'HeirCutOff')) {
+      reason = 'a promised office cut off a waiting claim'
+      stake = 'that office'
+    }
+  }
+  reign.rng = rng.state
+  return { reason, stake }
+}
+
+function reviewReturns(reign: Reign) {
+  for (const person of reign.people) {
+    if (person.exiled && person.returnBattle > 0 && reign.battle >= person.returnBattle) {
+      person.exiled = false
+      person.loyalty = Math.max(10, person.loyalty - 8)
+      say(reign, 'Return', 'council', '<name> comes back from <exileword>, and the <court> does not pretend it was nothing.', {
+        name: labelOf(person),
+      })
+    }
+  }
+}
+
+function reviewOath(reign: Reign) {
+  if (!reign.oath) return
+  const a = personById(reign, reign.oath.a)
+  const b = personById(reign, reign.oath.b)
+  if (!a || !b || !a.alive || !b.alive) {
+    reign.oath = null
+    return
+  }
+  const heat = (a.grievance[b.id] ?? 0) + (b.grievance[a.id] ?? 0)
+  if (heat < 14) return
+  say(
+    reign,
+    'OathBroken',
+    'council',
+    'The <oathword> between <a> and <b> does not hold. <oathbreak>',
+    { a: labelOf(a), b: labelOf(b) },
+  )
+  addGrievance(reign, a.id, b.id, 4)
+  addGrievance(reign, b.id, a.id, 4)
+  reign.oath = null
+}
+
+export function reviewOvermighty(reign: Reign) {
+  const council = living(reign)
+  if (council.length < 2) {
+    reign.overmightyId = ''
+    return
+  }
+  const sorted = [...council].sort((a, b) => b.influence - a.influence)
+  const top = sorted[0]
+  const second = sorted[1]
+  if (!top || !second) return
+  if (top.influence >= 70 && top.influence - second.influence >= 22) {
+    if (reign.overmightyId !== top.id) {
+      reign.overmightyId = top.id
+      say(
+        reign,
+        'Overmighty',
+        'council',
+        '<name> can raise more force than the <lord> can easily refuse. Quieter voices begin to echo them.',
+        { name: labelOf(top) },
+      )
+    }
+    return
+  }
+  reign.overmightyId = ''
+}
+
+function maybeSendAbroad(reign: Reign) {
+  if (reign.sentAbroadId) {
+    const returned = personById(reign, reign.sentAbroadId)
+    if (returned) {
+      say(reign, 'CounselReturned', 'council', '<name> is home from the foreign court.', {
+        name: labelOf(returned),
+      })
+    }
+    reign.sentAbroadId = ''
+  }
+  if (reign.abroadCooldown > 0) {
+    reign.abroadCooldown -= 1
+    return
+  }
+  if (reign.morale >= 42) return
+  const feudIds = new Set([reign.feud?.a, reign.feud?.b])
+  const candidates = living(reign).filter((person) => person.office !== 'king' && !feudIds.has(person.id))
+  if (candidates.length === 0) return
+  const rng = createRng(reign.rng)
+  const chosen = rng.pick(candidates)
+  reign.rng = rng.state
+  reign.sentAbroadId = chosen.id
+  reign.eloRelief += 40
+  reign.abroadCooldown = 2
+  say(
+    reign,
+    'SentAbroad',
+    'council',
+    '<name> is sent abroad to soften the next attacker. They will not speak in this battle, and the <court> owes a debt.',
+    { name: labelOf(chosen) },
+  )
+}
+
+function composeBattle(reign: Reign) {
+  reviewReturns(reign)
+  reviewOath(reign)
+  const conflict = nextConflict(reign)
+  const reason = warReason(reign, conflict)
+  const elo = effectiveElo(reign)
+  reign.attacker = {
+    name: reign.enemyName,
+    elo,
+    reason: reason.reason,
+    stake: reason.stake,
+    conflict: conflict.id,
+  }
+  say(
+    reign,
+    'WarDeclared',
+    'council',
+    '<attacker> comes against the <court> at <elo>, for <reason>. The stake is <stake>.',
+    {
+      attacker: reign.attacker.name,
+      elo: String(elo),
+      reason: reason.reason,
+      stake: reason.stake,
+    },
+    conflict.id,
+  )
+  reign.feud = pickFeud(reign)
+  if (reign.feud) {
+    const a = personById(reign, reign.feud.a)
+    const b = personById(reign, reign.feud.b)
+    if (a && b) {
+      say(
+        reign,
+        'CouncilFeud',
+        'council',
+        '<a> and <b> cannot share the <council>. <a> speaks as a <biasA>. <b> answers as a <biasB>.',
+        { a: labelOf(a), b: labelOf(b), biasA: a.bias, biasB: b.bias },
+      )
+    }
+  }
+  maybeSendAbroad(reign)
+  reviewOvermighty(reign)
+  reign.capturedMajorIds = []
+  reign.privateCounsel = []
+  reign.lastLines = []
+  reign.suggestions = []
+  reign.heededIds = []
+  reign.treatyTaken = 0
+  reign.treatyLost = 0
+  reign.pendingPromotion = false
+  reign.lastResult = ''
+  reign.phase = 'council'
+  for (const person of reign.people) {
+    person.ignoredStreak = Math.max(0, person.ignoredStreak - 1)
+  }
+  placeCourt(reign)
+}
+
+export function swearOath(reign: Reign): boolean {
+  if (reign.phase !== 'council' || !reign.feud || reign.oath) return false
+  const a = personById(reign, reign.feud.a)
+  const b = personById(reign, reign.feud.b)
+  if (!a || !b) return false
+  reign.oath = { a: a.id, b: b.id }
+  a.grievance[b.id] = Math.max(0, (a.grievance[b.id] ?? 0) - 6)
+  b.grievance[a.id] = Math.max(0, (b.grievance[a.id] ?? 0) - 6)
+  say(reign, 'OathSworn', 'council', '<a> and <b> swear a <oathword> before the <council>. The chronicle keeps the words.', {
+    a: labelOf(a),
+    b: labelOf(b),
+  })
+  return true
+}
+
+export function beginPlay(reign: Reign) {
+  if (reign.phase === 'council') reign.phase = 'play'
+}
+
+function choosePawn(reign: Reign): Pawn | undefined {
+  const heir = reign.pawns.find((pawn) => pawn.heir)
+  if (heir) return heir
+  const noticed = reign.pawns.filter((pawn) => pawn.noticed || pawn.promotedOnBoard)
+  if (noticed.length > 0) {
+    return [...noticed].sort(
+      (a, b) => b.distinguished.length - a.distinguished.length || a.file.charCodeAt(0) - b.file.charCodeAt(0),
+    )[0]
+  }
+  return [...reign.pawns].sort((a, b) => a.file.charCodeAt(0) - b.file.charCodeAt(0))[0]
+}
+
+function raiseFromPawnship(reign: Reign, dead: Person) {
+  const pawn = choosePawn(reign)
+  if (!pawn) return
+  const successor: Person = {
+    id: `raised-${reign.nextId}`,
+    name: pawn.name,
+    called: pawn.called,
+    office: dead.office,
+    piece: dead.piece,
+    home: dead.home,
+    lives: 2 + pawn.bonusLives,
+    elo: Math.max(2200, dead.elo - 80),
+    bias: pawn.bias,
+    factionId: dead.factionId,
+    influence: Math.max(24, dead.influence - 12),
+    grievance: { ...dead.grievance },
+    loyalty: 30,
+    ignoredStreak: 0,
+    battlesSinceHeeded: 0,
+    exiled: false,
+    returnBattle: 0,
+    alive: true,
+    fromPawnship: true,
+    pawnFile: pawn.file,
+    pawnOriginId: pawn.id,
+    scars: 0,
+    weights: {},
+    periods: [{ name: `the pawnship of the ${pawn.file} file`, role: pawn.bias }],
+  }
+  const index = reign.people.findIndex((person) => person.id === dead.id)
+  if (index >= 0) reign.people[index] = successor
+  reign.pawns = reign.pawns.filter((entry) => entry.id !== pawn.id)
+  const used = new Set(reign.people.map((person) => person.name).concat(reign.pawns.map((entry) => entry.name)))
+  const rng = createRng(reign.rng)
+  const fresh: Pawn = {
+    id: `pawn-${pawn.file}-${reign.nextId}`,
+    name: inventName(rng, used),
+    called: '',
+    file: pawn.file,
+    home: `${pawn.file}2`,
+    noticed: false,
+    promotedOnBoard: false,
+    bonusLives: 0,
+    distinguished: [],
+    bias: BIASES[rng.int(BIASES.length)] ?? 'hawk',
+    factionId: pawn.factionId,
+    elo: Math.max(2100, pawn.elo - 20),
+    heir: false,
+  }
+  reign.rng = rng.state
+  reign.pawns.push(fresh)
+  say(
+    reign,
+    'RaisedFromPawnship',
+    'reckoning',
+    '<name> is taken from the pawnship of the <file> file to fill the office of <office>, and carries the friends and enemies of <dead>.',
+    {
+      name: labelOf(successor),
+      file: pawn.file,
+      office: officeTitle(dead.office),
+      dead: labelOf(dead),
+    },
+  )
+}
+
+function spendCaptures(reign: Reign) {
+  const ids = [...new Set(reign.capturedMajorIds)]
+  for (const id of ids) {
+    const person = personById(reign, id)
+    if (!person || !person.alive) continue
+    if (reign.lastResult === 'win') {
+      person.scars += 1
+      person.periods.push({ name: 'the scarred year', role: person.bias })
+      say(reign, 'Scar', 'reckoning', '<name> returns from the field with a scar the next council must mention.', {
+        name: labelOf(person),
+      })
+      continue
+    }
+    if (reign.lastResult === 'draw') continue
+    person.lives -= 1
+    say(reign, 'LifeSpent', 'reckoning', '<name> spends a life. <lives> remain.', {
+      name: labelOf(person),
+      lives: String(Math.max(0, person.lives)),
+    })
+    if (person.lives <= 0) {
+      person.alive = false
+      say(reign, 'PieceDied', 'reckoning', '<name>, <office>, is dead. <mourning>', {
+        name: labelOf(person),
+        office: officeTitle(person.office),
+      })
+      raiseFromPawnship(reign, person)
+    }
+  }
+}
+
+export function finishBattle(reign: Reign, kind: BattleEnd): boolean {
+  if (reign.phase !== 'play') return false
+  if (kind === 'resign' && reign.resignationsLeft <= 0) return false
+  reign.lastResult = kind
+  if (kind === 'win') {
+    reign.morale = Math.min(80, reign.morale + 4)
+    say(reign, 'BattleWon', 'reckoning', 'The <court> breaks <attacker> at <elo>. <taken> of theirs fell, and <lost> of ours.', {
+      attacker: reign.attacker.name,
+      elo: String(reign.attacker.elo),
+      taken: String(reign.treatyTaken),
+      lost: String(reign.treatyLost),
+    })
+  } else if (kind === 'draw') {
+    reign.morale = Math.max(0, reign.morale - 4)
+    say(reign, 'BattleDrawn', 'reckoning', 'The battle with <attacker> ends without a <lord> falling.', {
+      attacker: reign.attacker.name,
+    })
+  } else if (kind === 'checkmate') {
+    reign.morale = Math.max(0, reign.morale - 10)
+    say(reign, 'Checkmate', 'reckoning', '<attacker> mates the <lord>. The reign ends.', {
+      attacker: reign.attacker.name,
+    })
+  } else {
+    reign.morale = Math.max(0, reign.morale - 8)
+    say(
+      reign,
+      'Resignation',
+      'reckoning',
+      'The <lord> yields the field to <attacker>. This is resignation <used> of <max>. <yield>',
+      {
+        attacker: reign.attacker.name,
+        used: String(MAX_RESIGNATIONS - reign.resignationsLeft + 1),
+        max: String(MAX_RESIGNATIONS),
+      },
+    )
+  }
+  if (reign.lastHeardId) {
+    const heard = personById(reign, reign.lastHeardId)
+    if (heard) {
+      say(reign, 'AdviceTaken', 'reckoning', 'The <lord> heeded <name>.', { name: labelOf(heard) })
+    }
+  }
+  for (const person of reign.people) {
+    if (!person.alive) continue
+    if (!reign.heededIds.includes(person.id)) person.battlesSinceHeeded += 1
+    if (person.ignoredStreak >= 3 && reign.lastHeardId && person.id !== reign.lastHeardId) {
+      addGrievance(reign, person.id, reign.lastHeardId, 4)
+    }
+  }
+  spendCaptures(reign)
+  if (kind === 'checkmate') {
+    reign.phase = 'ended'
+    reign.endReason = 'Checkmate. The sovereign is dead and the reign is over.'
+    return true
+  }
+  if (kind === 'resign') {
+    reign.resignationsLeft -= 1
+    reign.phase = 'negotiate'
+    return true
+  }
+  reign.pendingPromotion = kind === 'win'
+  reign.phase = 'reckoning'
+  return true
+}
+
+export function promote(reign: Reign, id: string): boolean {
+  if (reign.phase !== 'reckoning' || !reign.pendingPromotion) return false
+  const person = personById(reign, id)
+  if (person && person.alive && !person.exiled) {
+    person.lives += 1
+    person.influence += 8
+    const rival = [...reign.people]
+      .filter((entry) => entry.alive && entry.id !== person.id && entry.factionId !== person.factionId)
+      .sort((a, b) => b.influence - a.influence)[0]
+    if (rival) addGrievance(reign, rival.id, person.id, 6)
+    say(reign, 'PoliticalPromotion', 'reckoning', '<name> is promoted. They gain a life, and the passed-over do not forget.', {
+      name: labelOf(person),
+    })
+    if (rival) {
+      say(reign, 'HeirCutOff', 'reckoning', 'Raising <name> cuts off <rival>, who was waiting.', {
+        name: labelOf(person),
+        rival: labelOf(rival),
+      })
+    }
+    reign.pendingPromotion = false
+    reviewOvermighty(reign)
+    return true
+  }
+  const pawn = reign.pawns.find((entry) => entry.id === id)
+  if (!pawn) return false
+  for (const other of reign.pawns) other.heir = other.id === pawn.id
+  pawn.noticed = true
+  pawn.bonusLives += 1
+  const waiting = [...reign.people]
+    .filter((entry) => entry.alive && entry.office !== 'king')
+    .sort((a, b) => b.influence - a.influence)[0]
+  say(
+    reign,
+    'HeirCutOff',
+    'reckoning',
+    '<name>, still of the pawnship of the <file> file, is promised the next empty office. <rival> was waiting.',
+    {
+      name: labelOf(pawn),
+      file: pawn.file,
+      rival: waiting ? labelOf(waiting) : 'no one',
+    },
+  )
+  if (waiting) {
+    const king = reign.people.find((entry) => entry.office === 'king')
+    if (king) addGrievance(reign, waiting.id, king.id, 3)
+  }
+  reign.pendingPromotion = false
+  return true
+}
+
+export function raiseMonument(reign: Reign): boolean {
+  if (reign.phase !== 'reckoning' || reign.lastResult !== 'win' || reign.monumentThisBattle) return false
+  reign.monumentThisBattle = true
+  const heard = personById(reign, reign.lastHeardId)
+  if (heard) heard.influence += 4
+  const envious = reign.people.find((person) => person.alive && person.factionId !== heard?.factionId)
+  if (envious && heard) addGrievance(reign, envious.id, heard.id, 5)
+  say(
+    reign,
+    'Monument',
+    'reckoning',
+    'The victory is spent on a monument. One house is proud, and the other envies the stone.',
+    {},
+  )
+  return true
+}
+
+export function negotiate(reign: Reign, choice: TreatyChoice): boolean {
+  if (reign.phase !== 'negotiate') return false
+  if (choice === 'tribute') {
+    reign.eloRelief += 80
+    say(reign, 'Treaty', 'reckoning', 'Tribute is taken. The next attacker is a step softer, until the war grows past bargaining.', {})
+  } else if (choice === 'hostage') {
+    const hostage = [...reign.people]
+      .filter((person) => person.alive && !person.exiled && person.office !== 'king')
+      .sort((a, b) => a.loyalty - b.loyalty)[0]
+    if (!hostage) return false
+    hostage.exiled = true
+    hostage.returnBattle = reign.battle + 2
+    say(reign, 'Exile', 'reckoning', '<name> is given as hostage and will not counsel until they return.', {
+      name: labelOf(hostage),
+    })
+  } else if (bondAvailable(reign)) {
+    const keep = reign.factions[0]
+    if (!keep) return false
+    for (const person of reign.people) person.factionId = keep.id
+    for (const pawn of reign.pawns) pawn.factionId = keep.id
+    reign.factions = [keep]
+    reign.bondStruck = true
+    say(reign, 'Bond', 'reckoning', 'The houses are bound into <house>. The cousins\' war, for a while, has one name.', {
+      house: keep.name,
+    })
+  } else {
+    return false
+  }
+  const protector = [...reign.people]
+    .filter((person) => person.alive && !person.exiled && person.office !== 'king')
+    .sort((a, b) => b.influence - a.influence)[0]
+  if (protector) {
+    reign.protectorId = protector.id
+    protector.influence += 5
+    say(reign, 'Protectorate', 'reckoning', '<name> takes the protectorship while the <lord> still lives.', {
+      name: labelOf(protector),
+    })
+  }
+  reign.phase = 'settled'
+  return true
+}
+
+export function advance(reign: Reign): boolean {
+  if (reign.phase === 'ended') return false
+  if (reign.phase === 'reckoning' && reign.pendingPromotion) return false
+  if (reign.phase !== 'reckoning' && reign.phase !== 'settled') return false
+  reign.battle += 1
+  reign.monumentThisBattle = false
+  composeBattle(reign)
+  return true
+}
+
+function uciOf(from: string, to: string, fen: string): string {
+  const chess = new Chess(fen)
+  const piece = chess.get(from as Square)
+  const promotion = piece?.type === 'p' && to[1] === '8' ? 'q' : ''
+  return from + to + promotion
+}
+
+function noteHeed(reign: Reign, uci: string) {
+  reign.heededIds = []
+  let heardElo = -1
+  for (const suggestion of reign.suggestions) {
+    const person = personById(reign, suggestion.personId)
+    if (!person) continue
+    if (suggestion.uci === uci) {
+      person.ignoredStreak = 0
+      person.battlesSinceHeeded = 0
+      reign.heededIds.push(person.id)
+      if (!suggestion.echo) {
+        person.influence += 2
+        person.weights[person.bias] = (person.weights[person.bias] ?? 0) + 1
+        if (person.elo >= heardElo) {
+          heardElo = person.elo
+          reign.lastHeardId = person.id
+        }
+      }
+    } else {
+      person.ignoredStreak = Math.min(6, person.ignoredStreak + 1)
+    }
+  }
+}
+
+function noteCapture(reign: Reign, id: string | undefined) {
+  if (!id) return
+  const person = personById(reign, id)
+  if (person) {
+    reign.capturedMajorIds.push(person.id)
+    return
+  }
+  const pawn = reign.pawns.find((entry) => entry.id === id)
+  if (!pawn) return
+  pawn.noticed = true
+  const note = `fell in battle ${reign.battle}`
+  if (!pawn.distinguished.includes(note)) pawn.distinguished.push(note)
+}
+
+function applyUci(reign: Reign, uci: string): 'continue' | 'over' | 'illegal' {
+  const chess = new Chess(reign.fen)
+  const from = uci.slice(0, 2)
+  const to = uci.slice(2, 4)
+  const promotion = uci.length > 4 ? uci[4] : undefined
+  const moverId = reign.occupants[from]
+  const victimId = reign.occupants[to]
+  const moved = chess.move({ from, to, promotion })
+  if (!moved) return 'illegal'
+  if (moverId) delete reign.occupants[from]
+  if (victimId) {
+    noteCapture(reign, victimId)
+    delete reign.occupants[to]
+  }
+  if (moverId) reign.occupants[to] = moverId
+  if (moved.promotion && moverId) {
+    const pawn = reign.pawns.find((entry) => entry.id === moverId)
+    if (pawn) {
+      pawn.promotedOnBoard = true
+      pawn.noticed = true
+      if (!pawn.distinguished.includes('promoted on the board')) {
+        pawn.distinguished.push('promoted on the board')
+      }
+    }
+  }
+  if (moved.captured && moved.color === 'w') reign.treatyTaken += 1
+  if (moved.captured && moved.color === 'b') reign.treatyLost += 1
+  reign.fen = chess.fen()
+  if (chess.isCheckmate()) {
+    finishBattle(reign, moved.color === 'w' ? 'win' : 'checkmate')
+    return 'over'
+  }
+  if (chess.isGameOver()) {
+    finishBattle(reign, 'draw')
+    return 'over'
+  }
+  return 'continue'
+}
+
+export function playWhite(reign: Reign, from: string, to: string): 'continue' | 'over' | 'illegal' {
+  if (reign.phase !== 'play') return 'illegal'
+  const chess = new Chess(reign.fen)
+  if (chess.turn() !== 'w') return 'illegal'
+  const uci = uciOf(from, to, reign.fen)
+  const trial = new Chess(reign.fen)
+  const legal = trial.move({
+    from,
+    to,
+    promotion: uci.length > 4 ? uci[4] : undefined,
+  })
+  if (!legal) return 'illegal'
+  noteHeed(reign, uci)
+  const outcome = applyUci(reign, uci)
+  if (outcome === 'illegal') return 'illegal'
+  if (!reign.discourseHeld && outcome === 'continue') {
+    reign.discourseMoves += 1
+    if (reign.discourseMoves >= 2) {
+      reign.discourseHeld = true
+      reign.discourseMoves = 0
+    }
+  }
+  return outcome
+}
+
+export function playUci(reign: Reign, uci: string): 'continue' | 'over' | 'illegal' {
+  if (reign.phase !== 'play') return 'illegal'
+  return applyUci(reign, uci)
+}
+
+export function absorbLines(reign: Reign, lines: Reign['lastLines']) {
+  reign.lastLines = lines
+  reign.suggestions = suggest(reign)
+}
+
+export function openDiscourse(reign: Reign, personId = ''): boolean {
+  if (!reign.discourseHeld || reign.phase !== 'play') return false
+  const person =
+    personById(reign, personId) ?? living(reign).find((entry) => entry.office !== 'king') ?? living(reign)[0]
+  if (!person || !person.alive || person.exiled) return false
+  reign.discourseHeld = false
+  reign.discourseMoves = 0
+  reign.handId = person.id
+  reign.commandsLeft = 3
+  say(
+    reign,
+    'HandRaised',
+    'discourse',
+    '<name> is the Hand. Orders spoken in this discourse enter the chronicle. The Hand can carry three.',
+    { name: labelOf(person) },
+  )
+  return true
+}
+
+function orderVerb(speech: string): string {
+  const text = speech.toLowerCase()
+  if (/\b(break|forswear)\b/.test(text) && /\b(oath|peace|sworn)\b/.test(text)) return 'break-oath'
+  if (/\b(private counsel|speak freely|counsel apart)\b/.test(text)) return 'counsel'
+  if (/\babroad\b/.test(text) || /\bembassy\b/.test(text)) return 'abroad'
+  if (/\b(recall|bring back)\b/.test(text)) return 'recall'
+  if (/\b(exile|banish)\b/.test(text)) return 'exile'
+  if (/\bheir\b/.test(text)) return 'heir'
+  if (/\bnotice\b/.test(text)) return 'notice'
+  if (/\b(favor|favour|prefer)\b/.test(text) || /\bhonou?r\b/.test(text)) return 'favor'
+  if (/\b(snub|slight)\b/.test(text)) return 'snub'
+  if (/\b(accuse|denounce)\b/.test(text)) return 'accuse'
+  if (/\b(swear|reconcile)\b/.test(text)) return 'swear'
+  return ''
+}
+
+function mentionedPeople(reign: Reign, speech: string): Person[] {
+  const hay = speech.toLowerCase()
+  const hits: { person: Person; weight: number }[] = []
+  for (const person of reign.people) {
+    const name = labelOf(person).toLowerCase()
+    const office = officeTitle(person.office).toLowerCase()
+    if (name.length > 2 && hay.includes(name)) hits.push({ person, weight: name.length + 20 })
+    else if (hay.includes(office)) hits.push({ person, weight: office.length })
+  }
+  if (hits.length > 0) {
+    const best = Math.max(...hits.map((hit) => hit.weight))
+    return hits.filter((hit) => hit.weight === best).map((hit) => hit.person)
+  }
+  return reign.people.filter((person) => {
+    const short = officeTitle(person.office).toLowerCase().split(' ').pop() ?? ''
+    return short.length > 3 && new RegExp(`\\b${short}\\b`).test(hay)
+  })
+}
+
+function mentionedPawns(reign: Reign, speech: string): Pawn[] {
+  const hay = speech.toLowerCase()
+  const named = reign.pawns.filter((pawn) => hay.includes(labelOf(pawn).toLowerCase()))
+  if (named.length > 0) return named
+  return reign.pawns.filter((pawn) => {
+    const file = pawn.file.toLowerCase()
+    return new RegExp(`\\b${file}\\s*-?\\s*file\\b|\\bfile\\s*${file}\\b|\\b${file}\\s*pawn\\b|\\bpawn\\s*${file}\\b`).test(hay)
+  })
+}
+
+function payStanding(reign: Reign, cost: number): boolean {
+  if (reign.standing < cost) return false
+  reign.standing -= cost
+  return true
+}
+
+/**
+ * The Hand carries one order out of the sovereign's speech.
+ * Talk with no order changes nothing. An order changes the court, never the board.
+ */
+export function commandFromSpeech(reign: Reign, speech: string): { applied: boolean; text: string } {
+  const hand = personById(reign, reign.handId)
+  if (!hand || reign.phase !== 'play') return { applied: false, text: '' }
+  const verb = orderVerb(speech)
+  if (!verb) return { applied: false, text: '' }
+  if (reign.commandsLeft <= 0) {
+    const text = `${labelOf(hand)} has already carried three orders. Further words stay talk.`
+    say(reign, 'HandRefused', 'discourse', text, {})
+    return { applied: false, text }
+  }
+  const people = mentionedPeople(reign, speech)
+  const person = people.length === 1 ? people[0] : undefined
+  const pawns = mentionedPawns(reign, speech)
+  const pawn = pawns.length === 1 ? pawns[0] : undefined
+  const fen = reign.fen
+  const lives = reign.people.map((entry) => entry.lives)
+
+  const refuse = (text: string) => {
+    say(reign, 'HandRefused', 'discourse', text, {})
+    return { applied: false, text }
+  }
+  const accept = (text: string) => {
+    reign.commandsLeft -= 1
+    say(reign, 'HandOrder', 'discourse', text, {})
+    if (reign.fen !== fen || reign.people.some((entry, index) => entry.lives !== lives[index])) {
+      reign.fen = fen
+      reign.people.forEach((entry, index) => {
+        entry.lives = lives[index] ?? entry.lives
+      })
+    }
+    return { applied: true, text }
+  }
+
+  if (people.length > 1 || pawns.length > 1) {
+    return refuse(`${labelOf(hand)} heard more than one name and carries nothing.`)
+  }
+
+  if (verb === 'swear') {
+    if (!reign.feud) return refuse(`${labelOf(hand)} finds no feud to swear down.`)
+    if (reign.oath) return refuse(`${labelOf(hand)} finds the oath already written.`)
+    const a = personById(reign, reign.feud.a)
+    const b = personById(reign, reign.feud.b)
+    if (!a || !b) return refuse(`${labelOf(hand)} cannot find both parties.`)
+    reign.oath = { a: a.id, b: b.id }
+    a.grievance[b.id] = Math.max(0, (a.grievance[b.id] ?? 0) - 6)
+    b.grievance[a.id] = Math.max(0, (b.grievance[a.id] ?? 0) - 6)
+    return accept(`${labelOf(hand)}, the Hand, has them swear. ${labelOf(a)} and ${labelOf(b)} are bound in the chronicle.`)
+  }
+
+  if (verb === 'break-oath') {
+    if (!reign.oath) return refuse(`${labelOf(hand)} finds no oath to break.`)
+    if (!payStanding(reign, 4)) return refuse(`Standing is too thin for ${labelOf(hand)} to break an oath.`)
+    const a = personById(reign, reign.oath.a)
+    const b = personById(reign, reign.oath.b)
+    if (a && b) {
+      addGrievance(reign, a.id, b.id, 4)
+      addGrievance(reign, b.id, a.id, 4)
+    }
+    reign.oath = null
+    return accept(`${labelOf(hand)}, the Hand, breaks the recorded oath. The <council> will call it betrayal.`)
+  }
+
+  if (verb === 'counsel') {
+    const target = person ?? hand
+    if (!target.alive || target.exiled) return refuse(`${labelOf(hand)} cannot give a private hearing to the absent.`)
+    if (!payStanding(reign, 8)) return refuse(`Standing is too thin for private counsel.`)
+    if (!reign.privateCounsel.includes(target.id)) reign.privateCounsel.push(target.id)
+    absorbLines(reign, reign.lastLines)
+    return accept(
+      `${labelOf(hand)}, the Hand, orders ${labelOf(target)} to speak freely, apart from the louder voice.`,
+    )
+  }
+
+  if (verb === 'snub' || verb === 'accuse' || verb === 'favor' || verb === 'exile' || verb === 'recall' || verb === 'abroad') {
+    if (!person) return refuse(`${labelOf(hand)} does not know whom the order names.`)
+    if (!person.alive) return refuse(`${labelOf(person)} is already dead. The Hand cannot order a corpse.`)
+  }
+
+  if (verb === 'snub' && person) {
+    person.loyalty = Math.max(0, person.loyalty - 6)
+    const other = person.id === hand.id ? rivalId(person) : hand.id
+    if (other) addGrievance(reign, person.id, other, 5)
+    return accept(`${labelOf(hand)}, the Hand, snubs ${labelOf(person)}. Loyalty thins.`)
+  }
+
+  if (verb === 'accuse' && person) {
+    const other = person.id === hand.id ? rivalId(hand) || '' : hand.id
+    if (other) addGrievance(reign, hand.id, person.id === hand.id ? other : person.id, 8)
+    const accused = person.id === hand.id ? personById(reign, other) : person
+    return accept(
+      `${labelOf(hand)}, the Hand, accuses ${accused ? labelOf(accused) : 'the court'}. The grievance is written.`,
+    )
+  }
+
+  if (verb === 'favor' && person) {
+    if (!payStanding(reign, 4)) return refuse(`Standing is too thin to favor ${labelOf(person)}.`)
+    person.influence += 4
+    const jealous = reign.people.find((entry) => entry.alive && entry.factionId !== person.factionId && entry.id !== person.id)
+    if (jealous) addGrievance(reign, jealous.id, person.id, 3)
+    reviewOvermighty(reign)
+    return accept(`${labelOf(hand)}, the Hand, favors ${labelOf(person)}. The other house notices.`)
+  }
+
+  if (verb === 'exile' && person) {
+    if (person.office === 'king') return refuse(`${labelOf(hand)} cannot exile the sovereign's own office.`)
+    if (person.exiled) return refuse(`${labelOf(person)} is already exiled.`)
+    if (!payStanding(reign, 6)) return refuse(`Standing is too thin to exile ${labelOf(person)}.`)
+    person.exiled = true
+    person.returnBattle = reign.battle + 3
+    absorbLines(reign, reign.lastLines)
+    return accept(
+      `${labelOf(hand)}, the Hand, exiles ${labelOf(person)}. They keep their square and lose their voice until battle ${person.returnBattle}.`,
+    )
+  }
+
+  if (verb === 'recall' && person) {
+    if (!person.exiled) return refuse(`${labelOf(person)} is not in exile.`)
+    if (!payStanding(reign, 2)) return refuse(`Standing is too thin to recall ${labelOf(person)}.`)
+    person.exiled = false
+    person.returnBattle = 0
+    person.loyalty = Math.max(0, person.loyalty - 4)
+    absorbLines(reign, reign.lastLines)
+    return accept(`${labelOf(hand)}, the Hand, recalls ${labelOf(person)} from exile. The court does not pretend it was nothing.`)
+  }
+
+  if (verb === 'abroad' && person) {
+    if (person.office === 'king') return refuse(`${labelOf(hand)} cannot send the sovereign's office abroad.`)
+    if (reign.sentAbroadId) return refuse(`Someone is already abroad.`)
+    if (person.exiled) return refuse(`${labelOf(person)} is exiled and cannot be sent as an embassy.`)
+    if (!payStanding(reign, 6)) return refuse(`Standing is too thin to send ${labelOf(person)} abroad.`)
+    reign.sentAbroadId = person.id
+    reign.eloRelief += 20
+    absorbLines(reign, reign.lastLines)
+    return accept(
+      `${labelOf(hand)}, the Hand, sends ${labelOf(person)} abroad. They will not counsel, and the next attacker is a step softer.`,
+    )
+  }
+
+  if (verb === 'notice' || verb === 'heir') {
+    if (!pawn) {
+      return refuse(
+        verb === 'heir'
+          ? `${labelOf(hand)} can name an heir only from the pawnship.`
+          : `${labelOf(hand)} does not know which pawn to notice.`,
+      )
+    }
+  }
+
+  if (verb === 'notice' && pawn) {
+    pawn.noticed = true
+    const note = `noticed by the Hand in battle ${reign.battle}`
+    if (!pawn.distinguished.includes(note)) pawn.distinguished.push(note)
+    return accept(`${labelOf(hand)}, the Hand, notices ${labelOf(pawn)} of the pawnship of the ${pawn.file} file.`)
+  }
+
+  if (verb === 'heir' && pawn) {
+    if (pawn.heir) return refuse(`${labelOf(pawn)} is already the heir.`)
+    if (!payStanding(reign, 6)) return refuse(`Standing is too thin to name an heir.`)
+    for (const other of reign.pawns) other.heir = other.id === pawn.id
+    pawn.noticed = true
+    pawn.bonusLives += 1
+    const waiting = [...reign.people]
+      .filter((entry) => entry.alive && entry.office !== 'king')
+      .sort((a, b) => b.influence - a.influence)[0]
+    if (waiting) {
+      const king = reign.people.find((entry) => entry.office === 'king')
+      if (king) addGrievance(reign, waiting.id, king.id, 3)
+    }
+    return accept(
+      `${labelOf(hand)}, the Hand, names ${labelOf(pawn)} heir from the pawnship of the ${pawn.file} file. ${waiting ? labelOf(waiting) : 'A waiting officer'} is cut off.`,
+    )
+  }
+
+  return { applied: false, text: '' }
+}
+
+export function applyAct(reign: Reign, personId: string, act: FormalAct): string {
+  const person = personById(reign, personId)
+  if (!person) return ''
+  if (act === 'swear' && reign.feud && (person.id === reign.feud.a || person.id === reign.feud.b)) {
+    const otherId = person.id === reign.feud.a ? reign.feud.b : reign.feud.a
+    const other = personById(reign, otherId)
+    reign.oath = { a: reign.feud.a, b: reign.feud.b }
+    if (other) {
+      person.grievance[other.id] = Math.max(0, (person.grievance[other.id] ?? 0) - 4)
+      other.grievance[person.id] = Math.max(0, (other.grievance[person.id] ?? 0) - 4)
+    }
+    const text = `${labelOf(person)} swears to ${other ? labelOf(other) : 'the rival'}.`
+    say(reign, 'DiscourseAct', 'discourse', text, {})
+    return text
+  }
+  if (act === 'snub') {
+    person.loyalty = Math.max(0, person.loyalty - 6)
+    const target = rivalId(person) || reign.people.find((entry) => entry.id !== person.id)?.id || ''
+    if (target) addGrievance(reign, person.id, target, 5)
+    const text = `${labelOf(person)} is snubbed, and their loyalty thins.`
+    say(reign, 'DiscourseAct', 'discourse', text, {})
+    return text
+  }
+  if (act === 'accuse') {
+    const target =
+      (reign.feud && person.id === reign.feud.a && reign.feud.b) ||
+      (reign.feud && person.id === reign.feud.b && reign.feud.a) ||
+      rivalId(person)
+    const other = target ? personById(reign, target) : undefined
+    if (other) addGrievance(reign, person.id, other.id, 8)
+    const text = `${labelOf(person)} accuses ${other ? labelOf(other) : 'the court'}.`
+    say(reign, 'DiscourseAct', 'discourse', text, {})
+    return text
+  }
+  if (reign.standing < 8) return `${labelOf(person)} will not speak freely. Standing is too thin.`
+  reign.standing -= 8
+  if (!reign.privateCounsel.includes(person.id)) reign.privateCounsel.push(person.id)
+  absorbLines(reign, reign.lastLines)
+  const text = `${labelOf(person)} is ordered to speak freely, apart from the louder voice.`
+  say(reign, 'DiscourseAct', 'discourse', text, {})
+  return text
+}
+
+export function dossier(reign: Reign, personId: string): string {
+  const person = personById(reign, personId)
+  if (!person) return ''
+  const faction = reign.factions.find((entry) => entry.id === person.factionId)
+  const home = traditionById(reign.tradition)
+  const war = traditionById(reign.attacker.conflict)
+  const hand = personById(reign, reign.handId)
+  const lines = [
+    `${labelOf(person)} is ${officeTitle(person.office)}.`,
+    person.id === reign.handId
+      ? 'They are the Hand. Orders the sovereign speaks to them are already in the chronicle if the chronicle accepted them.'
+      : hand
+        ? `The Hand of this discourse is ${labelOf(hand)}.`
+        : 'No Hand is named.',
+    person.fromPawnship
+      ? `They were raised from the pawnship of the ${person.pawnFile} file.`
+      : 'They are of the founding court.',
+    `Lives ${person.lives}. Elo ${person.elo}. Bias ${person.bias}. Mood ${moodLevel(person, reign)}.`,
+    `House: ${faction?.name ?? 'none'}. Influence ${person.influence}. Loyalty ${person.loyalty}. Scars ${person.scars}.`,
+    `The court's chronicle is ${home.title} (${home.era}): ${home.grammar}`,
+    `This war is told as ${war.title} (${war.era}): ${war.grammar}`,
+    `The attacker is ${reign.attacker.name} at ${reign.attacker.elo}, for ${reign.attacker.reason}. Stake: ${reign.attacker.stake}.`,
+    `Orders the Hand can still carry: ${reign.commandsLeft}.`,
+  ]
+  const grudges = Object.entries(person.grievance)
+    .map(([id, value]) => {
+      const other = personById(reign, id)
+      return other ? `${labelOf(other)} (${value})` : ''
+    })
+    .filter(Boolean)
+  if (grudges.length > 0) lines.push(`Grievances: ${grudges.join(', ')}.`)
+  if (reign.oath && (reign.oath.a === person.id || reign.oath.b === person.id)) {
+    lines.push('They are under a recorded oath.')
+  }
+  if (reign.overmightyId === person.id) lines.push('They are over-mighty in the council.')
+  const recent = reign.events.slice(-12).map((event) => event.text)
+  lines.push('Chronicle:')
+  lines.push(...recent)
+  return lines.join('\n')
+}
+
+export function rename(reign: Reign, id: string, name: string) {
+  const trimmed = name.trim().slice(0, 40)
+  const person = personById(reign, id)
+  if (person) person.called = trimmed
+  const pawn = reign.pawns.find((entry) => entry.id === id)
+  if (pawn) pawn.called = trimmed
+}
+
+export function councilEvents(reign: Reign): ChronicleEvent[] {
+  return reign.events.filter((event) => event.battle === reign.battle && event.scene === 'council')
+}
+
+export function reckoningEvents(reign: Reign): ChronicleEvent[] {
+  return reign.events.filter((event) => event.battle === reign.battle && event.scene === 'reckoning')
+}
