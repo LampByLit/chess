@@ -415,15 +415,17 @@ export default function App() {
                       Name as Hand
                     </button>
                   ) : null}
-                  <label>
-                    Called
-                    <input
-                      key={`${person.id}:${person.called}`}
-                      defaultValue={person.called}
-                      placeholder={person.name}
-                      onBlur={(event) => update((current) => rename(current, person.id, event.target.value))}
-                    />
-                  </label>
+                  {reign.phase === 'play' ? null : (
+                    <label>
+                      Called
+                      <input
+                        key={`${person.id}:${person.called}`}
+                        defaultValue={person.called}
+                        placeholder={person.name}
+                        onBlur={(event) => update((current) => rename(current, person.id, event.target.value))}
+                      />
+                    </label>
+                  )}
                 </div>
               </article>
             )
