@@ -20,7 +20,7 @@ The model only speaks. It does not choose moves, deaths, or treaties. Put `DEEPS
 
 ## Railway
 
-Connect this repository. Railway should build the Dockerfile. The image installs Debian Stockfish and serves the site and `/api` on one port.
+Connect this repository. Railway builds the Dockerfile, which compiles the Stockfish sources in `stockfish/stockfish` and serves the site and `/api` on one port.
 
 Set `DEEPSEEK_API_KEY` in the service variables if you want the Hand to speak. The rest of the court runs without it.
 
@@ -32,4 +32,4 @@ npm test
 npm run dev
 ```
 
-Dev listens on port 8080. If `stockfish` is not on `PATH`, set `STOCKFISH_PATH`. The page still opens; the engine routes answer 503 until the binary is there.
+Dev listens on port 8080. It uses `stockfish/stockfish/stockfish-windows-x86-64-universal.exe` when that file is present, or `STOCKFISH_PATH`. The page still opens if neither is there; the engine routes answer 503.

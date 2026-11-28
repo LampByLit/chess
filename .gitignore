@@ -12,6 +12,7 @@ dist
 dist-ssr
 *.local
 .env
+stockfish/stockfish/stockfish-windows-x86-64-universal.exe
 
 # Editor directories and files
 .vscode/*

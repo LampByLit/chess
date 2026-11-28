@@ -3,7 +3,7 @@
 Court Chess Reign keeps its own chronicle. The sentences are original. The political grammar is borrowed as structure, not as copied text.
 
 - [chess.js](https://github.com/jhlywa/chess.js) by Jeff Hlywa, BSD-2-Clause. Rules, legal moves, and checkmate.
-- [Stockfish](https://stockfishchess.org/), GPL-3.0. It runs as a separate process and speaks UCI. This repository does not vendor Stockfish source. The Railway image installs Debian’s `stockfish` package.
+- [Stockfish](https://stockfishchess.org/), GPL-3.0. The sources in `stockfish/stockfish` are compiled in the Railway image and run as a separate process that speaks UCI. `Copying.txt` in that tree is the license. The Windows executable beside the sources is not committed.
 - [History Generator](https://github.com/ReedOei/History-Generator) by Reed Oei, MIT. The typed event log and the small `<tag>` / `<a|b>` renderer follow that design and were rewritten here. Cities, buildings, religion, and the interface were not ported.
 - [OpenDungeons](https://github.com/OpenDungeons/OpenDungeons), GPL. No code was copied. Mood is a sum of modifiers, kept apart from a character’s goal.
 - [Ingnomia](https://github.com/rschurade/Ingnomia), AGPL. No code was copied. An unmet need can interrupt a counselor’s ordinary advice.

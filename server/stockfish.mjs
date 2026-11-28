@@ -1,10 +1,22 @@
 import { execFileSync } from 'node:child_process'
 import { existsSync, readFileSync } from 'node:fs'
+import { dirname, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
+
+const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 
 export function findStockfish() {
   const fromEnv = process.env.STOCKFISH_PATH
   if (fromEnv && existsSync(fromEnv)) return fromEnv
-  for (const candidate of ['/usr/local/bin/stockfish', '/usr/games/stockfish', '/usr/bin/stockfish']) {
+  const bundled = [
+    resolve(root, 'stockfish/stockfish/stockfish-windows-x86-64-universal.exe'),
+    resolve(root, 'stockfish/stockfish/src/stockfish.exe'),
+    resolve(root, 'stockfish/stockfish/src/stockfish'),
+    '/usr/local/bin/stockfish',
+    '/usr/games/stockfish',
+    '/usr/bin/stockfish',
+  ]
+  for (const candidate of bundled) {
     if (existsSync(candidate)) return candidate
   }
   try {
