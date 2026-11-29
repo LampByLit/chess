@@ -260,11 +260,13 @@ export function Board({
     const actors: Actor[] = []
     let yaw = Math.PI
     let pitch = 0.62
+    let shownRadius = cameraState.current.radius
+    let lastTick = performance.now()
     let frame = 0
     let alive = true
 
     const placeCamera = () => {
-      const distance = cameraState.current.radius
+      const distance = shownRadius
       camera.position.set(
         Math.sin(yaw) * Math.cos(pitch) * distance,
         0.16 + Math.sin(pitch) * distance * 0.72,
@@ -470,8 +472,8 @@ export function Board({
     const onWheel = (event: WheelEvent) => {
       if (!event.shiftKey || event.deltaY === 0) return
       event.preventDefault()
-      const step = Math.sign(event.deltaY) * 0.12
-      setRadius((value) => Math.min(2.1, Math.max(0.9, Math.round((value + step) * 100) / 100)))
+      const step = event.deltaY * 0.00035
+      setRadius((value) => Math.min(2.1, Math.max(0.9, value + step)))
     }
 
     canvas.addEventListener('pointerdown', onDown)
@@ -484,6 +486,10 @@ export function Board({
 
     const tick = (now: number) => {
       if (!alive) return
+      const dt = Math.min(0.05, (now - lastTick) / 1000)
+      lastTick = now
+      const ease = 1 - Math.exp(-dt / 0.48)
+      shownRadius += (cameraState.current.radius - shownRadius) * ease
       if (actors.length > 0 && view.current.fen !== placedFen) {
         const animate = placedFen !== ''
         reposition(view.current.fen, placedFen, animate, now)
