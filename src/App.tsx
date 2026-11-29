@@ -44,6 +44,7 @@ function freshReign(): Reign {
 
 export default function App() {
   const reignRef = useRef<Reign | null>(null)
+  const replyToken = useRef(0)
   const [reign, setReign] = useState<Reign | null>(() => loadReign())
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -130,22 +131,37 @@ export default function App() {
   }
 
   async function askEnemy(snapshot: Reign) {
+    const token = replyToken.current + 1
+    replyToken.current = token
     setBusy(true)
     setError('')
     setPendingFen('')
     try {
       const reply = await enemyReply(snapshot.fen, effectiveElo(snapshot))
+      if (replyToken.current !== token) return
       update((current) => {
         if (current.fen !== snapshot.fen || current.phase !== 'play') return
         if (reply.move) playUci(current, reply.move)
         absorbLines(current, reply.lines)
       })
     } catch (caught) {
+      if (replyToken.current !== token) return
       setPendingFen(snapshot.fen)
       setError(caught instanceof ApiError ? caught.message : 'The enemy did not answer.')
     } finally {
-      setBusy(false)
+      if (replyToken.current === token) setBusy(false)
     }
+  }
+
+  function resign() {
+    replyToken.current += 1
+    setBusy(false)
+    setPendingFen('')
+    setError('')
+    setSelected('')
+    update((current) => {
+      finishBattle(current, 'resign')
+    })
   }
 
   function onSquare(square: string) {
@@ -307,6 +323,30 @@ export default function App() {
 
       <div className="layout">
         <section className="stage">
+          {reign.phase === 'negotiate' ? (
+            <section className="chronicle">
+              <h2>You resigned</h2>
+              {reckoningEvents(reign).map((event) => (
+                <p key={event.id}>{event.text}</p>
+              ))}
+              <p>Choose the terms. The reign continues.</p>
+              <div className="actions">
+                <button type="button" onClick={() => update((current) => void negotiate(current, 'tribute'))}>
+                  Tribute
+                </button>
+                <button type="button" onClick={() => update((current) => void negotiate(current, 'hostage'))}>
+                  Hostage
+                </button>
+                <button
+                  type="button"
+                  disabled={!bondAvailable(reign)}
+                  onClick={() => update((current) => void negotiate(current, 'bond'))}
+                >
+                  Bond the houses
+                </button>
+              </div>
+            </section>
+          ) : null}
           {reign.phase === 'play' || reign.phase === 'reckoning' || reign.phase === 'negotiate' || reign.phase === 'settled' ? (
             <>
               <p className="side">
@@ -340,11 +380,7 @@ export default function App() {
               </button>
             ) : null}
             {reign.phase === 'play' ? (
-              <button
-                type="button"
-                disabled={!canResign(reign) || busy}
-                onClick={() => update((current) => void finishBattle(current, 'resign'))}
-              >
+              <button type="button" disabled={!canResign(reign)} onClick={resign}>
                 Resign ({reign.resignationsLeft} left)
               </button>
             ) : null}
@@ -352,23 +388,6 @@ export default function App() {
               <button type="button" disabled={reign.monumentThisBattle} onClick={() => update((current) => void raiseMonument(current))}>
                 Raise a monument
               </button>
-            ) : null}
-            {reign.phase === 'negotiate' ? (
-              <>
-                <button type="button" onClick={() => update((current) => void negotiate(current, 'tribute'))}>
-                  Tribute
-                </button>
-                <button type="button" onClick={() => update((current) => void negotiate(current, 'hostage'))}>
-                  Hostage
-                </button>
-                <button
-                  type="button"
-                  disabled={!bondAvailable(reign)}
-                  onClick={() => update((current) => void negotiate(current, 'bond'))}
-                >
-                  Bond the houses
-                </button>
-              </>
             ) : null}
             {reign.phase === 'reckoning' && !reign.pendingPromotion ? (
               <button type="button" onClick={() => update((current) => void advance(current))}>
