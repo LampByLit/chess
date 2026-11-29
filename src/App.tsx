@@ -64,6 +64,13 @@ export default function App() {
   }, [reign])
 
   useEffect(() => {
+    const current = reignRef.current
+    const id = current && selected ? (current.occupants[selected] ?? '') : ''
+    if (!id) return
+    document.getElementById(`court-${id}`)?.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
+  }, [selected])
+
+  useEffect(() => {
     let stop = false
     async function watchEngine() {
       for (let attempt = 0; attempt < 40 && !stop; attempt += 1) {
@@ -259,6 +266,63 @@ export default function App() {
   const hand = reign.people.find((person) => person.id === reign.handId)
   const acts = councilOptions(reign)
   const king = reign.people.find((person) => person.office === 'king') ?? reign.people[0]
+  const chosenId = selected ? (reign.occupants[selected] ?? '') : ''
+  const court = orderedCourt(reign, sortBy)
+  const queenside = court.filter((person) => person.office === 'queen' || person.office.startsWith('queens-'))
+  const kingside = court.filter((person) => person.office === 'king' || person.office.startsWith('kings-'))
+
+  const game = reign
+
+  function tile(person: (typeof court)[number]) {
+    const classes = ['card']
+    if (person.id === game.handId) classes.push('hand')
+    if (person.id === chosenId) classes.push('chosen')
+    return (
+      <article id={`court-${person.id}`} key={person.id} className={classes.join(' ')}>
+        <Portrait
+          spec={{
+            id: person.id,
+            name: person.name,
+            reignSeed: game.seed,
+            hue: game.factions.find((house) => house.id === person.factionId)?.hue ?? 20,
+            office: person.office,
+            mood: moodLevel(person, game),
+            scars: person.scars,
+          }}
+        />
+        <div>
+          <strong>{labelOf(person)}</strong>
+          <p>
+            {officeTitle(person.office)} · {person.elo} · {person.lives} lives · {moodLevel(person, game)}
+            {person.fromPawnship ? ' · from pawnship' : ''}
+            {person.exiled ? ' · exiled' : ''}
+            {person.office === 'king' ? ' · your king' : ''}
+            {person.id === game.handId ? ' · the Hand' : ''}
+          </p>
+          {game.phase === 'play' &&
+          person.alive &&
+          !person.exiled &&
+          person.id !== game.sentAbroadId &&
+          !game.spentHints.includes(person.id) ? (
+            game.shownHintId === person.id && shownHint ? (
+              <>
+                <button type="button" className="primary" disabled={busy} onClick={() => heed(shownHint)}>
+                  Confirm
+                </button>
+                <button type="button" onClick={() => update((current) => dismissHint(current))}>
+                  Cancel
+                </button>
+              </>
+            ) : (
+              <button type="button" onClick={() => update((current) => void consult(current, person.id))}>
+                Consult
+              </button>
+            )
+          ) : null}
+        </div>
+      </article>
+    )
+  }
   const shownHint = reign.shownHintId ? (reign.hints[reign.shownHintId] ?? '') : ''
   const marks = shownHint.length >= 4 ? [shownHint.slice(0, 2), shownHint.slice(2, 4)] : []
 
@@ -310,6 +374,23 @@ export default function App() {
       ) : null}
 
       <div className="layout">
+        <aside className="court court-left">
+          <div className="court-head">
+            <h2>Queenside</h2>
+            <label>
+              Sort
+              <select value={sortBy} onChange={(event) => setSortBy(event.target.value as CourtSort)}>
+                <option value="rank">Rank</option>
+                <option value="elo">Elo</option>
+                <option value="influence">Influence</option>
+                <option value="lives">Lives</option>
+                <option value="mood">Mood</option>
+                <option value="name">Name</option>
+              </select>
+            </label>
+          </div>
+          {queenside.map((person) => tile(person))}
+        </aside>
         <section className="stage">
           <section className="step">
             {reign.phase === 'council' ? (
@@ -453,70 +534,6 @@ export default function App() {
           {reign.phase === 'reckoning' && reign.pendingPromotion ? (
             <Promotion reign={reign} onChoose={(id) => update((current) => void promote(current, id))} />
           ) : null}
-        </section>
-
-        <aside className="court">
-          <div className="court-head">
-            <h2>The court</h2>
-            <label>
-              Sort
-              <select value={sortBy} onChange={(event) => setSortBy(event.target.value as CourtSort)}>
-                <option value="rank">Rank</option>
-                <option value="elo">Elo</option>
-                <option value="influence">Influence</option>
-                <option value="lives">Lives</option>
-                <option value="mood">Mood</option>
-                <option value="name">Name</option>
-              </select>
-            </label>
-          </div>
-          {orderedCourt(reign, sortBy).map((person) => {
-            return (
-              <article key={person.id} className={person.id === reign.handId ? 'card hand' : 'card'}>
-                <Portrait
-                  spec={{
-                    id: person.id,
-                    name: person.name,
-                    reignSeed: reign.seed,
-                    hue: reign.factions.find((house) => house.id === person.factionId)?.hue ?? 20,
-                    office: person.office,
-                    mood: moodLevel(person, reign),
-                    scars: person.scars,
-                  }}
-                />
-                <div>
-                  <strong>{labelOf(person)}</strong>
-                  <p>
-                    {officeTitle(person.office)} · {person.elo} · {person.lives} lives · {moodLevel(person, reign)}
-                    {person.fromPawnship ? ' · from pawnship' : ''}
-                    {person.exiled ? ' · exiled' : ''}
-                    {person.office === 'king' ? ' · your king' : ''}
-                    {person.id === reign.handId ? ' · the Hand' : ''}
-                  </p>
-                  {reign.phase === 'play' &&
-                  person.alive &&
-                  !person.exiled &&
-                  person.id !== reign.sentAbroadId &&
-                  !reign.spentHints.includes(person.id) ? (
-                    reign.shownHintId === person.id && shownHint ? (
-                      <>
-                        <button type="button" className="primary" disabled={busy} onClick={() => heed(shownHint)}>
-                          Confirm
-                        </button>
-                        <button type="button" onClick={() => update((current) => dismissHint(current))}>
-                          Cancel
-                        </button>
-                      </>
-                    ) : (
-                      <button type="button" onClick={() => update((current) => void consult(current, person.id))}>
-                        Consult
-                      </button>
-                    )
-                  ) : null}
-                </div>
-              </article>
-            )
-          })}
           {hand && reign.phase === 'play' ? (
             <Discourse
               name={labelOf(hand)}
@@ -531,6 +548,13 @@ export default function App() {
               onInsert={(phrase) => setDraft((value) => (value ? `${value} ${phrase}` : phrase))}
             />
           ) : null}
+        </section>
+
+        <aside className="court court-right">
+          <div className="court-head">
+            <h2>Kingside</h2>
+          </div>
+          {kingside.map((person) => tile(person))}
         </aside>
       </div>
       <p className="credit">

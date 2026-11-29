@@ -44,7 +44,7 @@ button:disabled {
 }
 
 .shell, .gate {
-  width: min(1120px, calc(100% - 32px));
+  width: min(1440px, calc(100% - 32px));
   margin: 0 auto;
   padding: 8px 0 48px;
 }
@@ -125,10 +125,14 @@ h2 { font-size: 1.125rem; }
 
 .layout {
   display: grid;
-  grid-template-columns: minmax(0, 1.35fr) minmax(280px, 0.85fr);
+  grid-template-columns: minmax(200px, 1fr) minmax(300px, 560px) minmax(200px, 1fr);
   gap: 16px;
   align-items: start;
 }
+
+.court-left { order: 1; }
+.stage { order: 2; }
+.court-right { order: 3; }
 
 .stage, .court { display: grid; gap: 16px; }
 
@@ -147,6 +151,7 @@ h2 { font-size: 1.125rem; }
 .board-frame {
   position: relative;
   width: min(100%, 720px);
+  margin-inline: auto;
 }
 
 .board-zoom, .board-lock {
@@ -214,6 +219,7 @@ h2 { font-size: 1.125rem; }
 
 .card { display: flex; gap: 12px; align-items: center; }
 .card.hand { box-shadow: 0 0 0 2px #1a73e8, 0 1px 2px rgba(60, 64, 67, 0.3); }
+.card.chosen { background: #e8f0fe; box-shadow: 0 0 0 2px #1a73e8, 0 1px 3px 1px rgba(26, 115, 232, 0.35); }
 .card p, .chronicle p, .discourse p, .step p { margin: 0; }
 .choices { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
 .choices li { display: grid; gap: 2px; justify-items: start; }
@@ -245,7 +251,10 @@ h2 { font-size: 1.125rem; }
 
 .credit a { color: inherit; }
 
-@media (max-width: 900px) {
-  .layout, .top { display: block; }
-  .court { margin-top: 16px; }
+@media (max-width: 980px) {
+  .layout { display: flex; flex-direction: column; }
+  .top { display: block; }
+  .stage { order: 1; }
+  .court-left { order: 2; }
+  .court-right { order: 3; }
 }
