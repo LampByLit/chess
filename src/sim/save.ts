@@ -13,6 +13,9 @@ export function loadReign(): Reign | null {
     const parsed = JSON.parse(raw) as Partial<Reign>
     if (parsed.version !== 1 || !Array.isArray(parsed.people) || !Array.isArray(parsed.events)) return null
     if (typeof parsed.playerName !== 'string' || parsed.playerName.trim() === '') parsed.playerName = 'The sovereign'
+    if (!parsed.hints || typeof parsed.hints !== 'object') parsed.hints = {}
+    if (!Array.isArray(parsed.spentHints)) parsed.spentHints = []
+    if (typeof parsed.shownHintId !== 'string') parsed.shownHintId = ''
     return parsed as Reign
   } catch {
     return null

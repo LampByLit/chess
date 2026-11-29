@@ -7,13 +7,14 @@ import {
   attackerElo,
   bondAvailable,
   canResign,
+  beginPlay,
+  consult,
   createReign,
   effectiveElo,
   commandFromSpeech,
   finishBattle,
   negotiate,
   openDiscourse,
-  playUci,
   playWhite,
   promote,
   renamePlayer,
@@ -186,24 +187,40 @@ describe('counsel', () => {
 })
 
 describe('play', () => {
-  it('earns one discourse every two moves and does not stack it', () => {
+  it('offers discourse on every second battle, not on every move', () => {
     const reign = createReign(10)
-    reign.phase = 'play'
+    beginPlay(reign)
+    expect(reign.discourseHeld).toBe(false)
     expect(playWhite(reign, 'e2', 'e4')).toBe('continue')
     expect(reign.discourseHeld).toBe(false)
-    expect(playUci(reign, 'e7e5')).toBe('continue')
-    expect(playWhite(reign, 'd2', 'd4')).toBe('continue')
-    expect(reign.discourseHeld).toBe(true)
-    expect(openDiscourse(reign)).toBe(true)
-    expect(reign.discourseHeld).toBe(false)
-    expect(playUci(reign, 'd7d5')).toBe('continue')
-    expect(playWhite(reign, 'g1', 'f3')).toBe('continue')
-    expect(playUci(reign, 'g8f6')).toBe('continue')
-    expect(playWhite(reign, 'b1', 'c3')).toBe('continue')
-    expect(reign.discourseHeld).toBe(true)
-    expect(playUci(reign, 'b8c6')).toBe('continue')
-    expect(playWhite(reign, 'f1', 'e2')).toBe('continue')
-    expect(reign.discourseHeld).toBe(true)
+    const second = createReign(10)
+    second.battle = 2
+    beginPlay(second)
+    expect(second.discourseHeld).toBe(true)
+    expect(openDiscourse(second)).toBe(true)
+    expect(second.discourseHeld).toBe(false)
+    expect(playWhite(second, 'e2', 'e4')).toBe('continue')
+    expect(second.discourseHeld).toBe(false)
+  })
+
+  it('lets each officer offer one move, then retires that consult', () => {
+    const reign = createReign(11)
+    reign.phase = 'play'
+    reign.lastLines = [
+      { move: 'e2e4', cp: 30, pv: ['e2e4'] },
+      { move: 'd2d4', cp: 10, pv: ['d2d4'] },
+    ]
+    const queen = reign.people.find((person) => person.office === 'queen')
+    expect(queen).toBeTruthy()
+    if (!queen) return
+    expect(consult(reign, queen.id)).toBe(true)
+    expect(reign.hints[queen.id]).toBe('e2e4')
+    expect(reign.shownHintId).toBe(queen.id)
+    expect(consult(reign, queen.id)).toBe(true)
+    expect(reign.hints[queen.id]).toBe('e2e4')
+    expect(playWhite(reign, 'e2', 'e4')).toBe('continue')
+    expect(reign.spentHints).toContain(queen.id)
+    expect(consult(reign, queen.id)).toBe(false)
   })
 })
 

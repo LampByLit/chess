@@ -179,6 +179,9 @@ export function createReign(seed: number): Reign {
     capturedMajorIds: [],
     discourseHeld: false,
     discourseMoves: 0,
+    hints: {},
+    spentHints: [],
+    shownHintId: '',
     privateCounsel: [],
     lastLines: [],
     suggestions: [],
@@ -216,6 +219,9 @@ function placeCourt(reign: Reign) {
   for (const pawn of reign.pawns) occupants[pawn.home] = pawn.id
   reign.occupants = occupants
   reign.fen = START_FEN
+  reign.hints = {}
+  reign.spentHints = []
+  reign.shownHintId = ''
 }
 
 function pickFeud(reign: Reign): { a: string; b: string } | null {
@@ -437,7 +443,10 @@ export function swearOath(reign: Reign): boolean {
 }
 
 export function beginPlay(reign: Reign) {
-  if (reign.phase === 'council') reign.phase = 'play'
+  if (reign.phase !== 'council') return
+  reign.phase = 'play'
+  reign.discourseHeld = reign.battle % 2 === 0
+  reign.discourseMoves = 0
 }
 
 function choosePawn(reign: Reign): Pawn | undefined {
@@ -830,14 +839,47 @@ export function playWhite(reign: Reign, from: string, to: string): 'continue' | 
   noteHeed(reign, uci)
   const outcome = applyUci(reign, uci)
   if (outcome === 'illegal') return 'illegal'
-  if (!reign.discourseHeld && outcome === 'continue') {
-    reign.discourseMoves += 1
-    if (reign.discourseMoves >= 2) {
-      reign.discourseHeld = true
-      reign.discourseMoves = 0
-    }
-  }
+  spendHints(reign, uci)
   return outcome
+}
+
+function spendHints(reign: Reign, uci: string) {
+  for (const [id, hint] of Object.entries(reign.hints)) {
+    if (hint === uci && !reign.spentHints.includes(id)) reign.spentHints.push(id)
+  }
+  if (reign.shownHintId && reign.spentHints.includes(reign.shownHintId)) reign.shownHintId = ''
+}
+
+function sanOfUci(fen: string, uci: string): string {
+  const chess = new Chess(fen)
+  const moved = chess.move({
+    from: uci.slice(0, 2),
+    to: uci.slice(2, 4),
+    promotion: uci.length > 4 ? uci[4] : undefined,
+  })
+  return moved?.san ?? uci
+}
+
+/** One engine move for this officer, locked for the rest of the battle. */
+export function consult(reign: Reign, personId: string): boolean {
+  if (reign.phase !== 'play') return false
+  if (reign.spentHints.includes(personId)) return false
+  const person = personById(reign, personId)
+  if (!person || !person.alive || person.exiled || person.id === reign.sentAbroadId) return false
+  if (!reign.hints[personId]) {
+    const move = reign.lastLines.find((line) => line.move.length >= 4)?.move ?? ''
+    if (!move) return false
+    reign.hints[personId] = move
+    reign.suggestions = Object.entries(reign.hints).map(([id, uci]) => ({
+      personId: id,
+      uci,
+      san: sanOfUci(reign.fen, uci),
+      note: 'counsel',
+      echo: false,
+    }))
+  }
+  reign.shownHintId = personId
+  return true
 }
 
 export function playUci(reign: Reign, uci: string): 'continue' | 'over' | 'illegal' {

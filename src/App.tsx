@@ -9,6 +9,7 @@ import {
   bondAvailable,
   canResign,
   commandFromSpeech,
+  consult,
   councilEvents,
   createReign,
   dossier,
@@ -195,16 +196,6 @@ export default function App() {
     if (next && next.phase === 'play' && next.fen !== before) void askEnemy(next)
   }
 
-  function makeHand(personId: string) {
-    setChat([])
-    setWords(0)
-    setClosed(false)
-    setDraft('')
-    update((current) => {
-      openDiscourse(current, personId)
-    })
-  }
-
   async function sendSpeech() {
     const speech = draft.trim()
     const current = reignRef.current
@@ -267,10 +258,8 @@ export default function App() {
   const feudA = reign.people.find((person) => person.id === reign.feud?.a)
   const feudB = reign.people.find((person) => person.id === reign.feud?.b)
   const king = reign.people.find((person) => person.office === 'king') ?? reign.people[0]
-  const marks = reign.suggestions.filter((item) => item.personId === reign.lastHeardId).flatMap((item) => [
-    item.uci.slice(0, 2),
-    item.uci.slice(2, 4),
-  ])
+  const shownHint = reign.shownHintId ? (reign.hints[reign.shownHintId] ?? '') : ''
+  const marks = shownHint.length >= 4 ? [shownHint.slice(0, 2), shownHint.slice(2, 4)] : []
 
   return (
     <div className="shell">
@@ -352,8 +341,31 @@ export default function App() {
             {reign.phase === 'play' ? (
               <>
                 <h2>Your move</h2>
-                <p className="hint">You play White. Resign yields the field and opens terms. It does not end the reign.</p>
+                <p className="hint">
+                  Consult an officer to see their one move. Play it, or confirm it, and they stay silent for the rest of
+                  this battle. Discourse is offered every second battle.
+                </p>
                 <div className="actions">
+                  {reign.discourseHeld ? (
+                    <button
+                      type="button"
+                      className="tonal"
+                      onClick={() => {
+                        setChat([])
+                        setWords(0)
+                        setClosed(false)
+                        setDraft('')
+                        update((current) => void openDiscourse(current))
+                      }}
+                    >
+                      Discourse
+                    </button>
+                  ) : null}
+                  {shownHint ? (
+                    <button type="button" className="primary" disabled={busy} onClick={() => heed(shownHint)}>
+                      Confirm {hintSan(reign.fen, shownHint)}
+                    </button>
+                  ) : null}
                   <button type="button" disabled={!canResign(reign)} onClick={resign}>
                     Resign ({reign.resignationsLeft} left)
                   </button>
@@ -462,7 +474,6 @@ export default function App() {
             </label>
           </div>
           {orderedCourt(reign, sortBy).map((person) => {
-            const suggestion = reign.suggestions.find((item) => item.personId === person.id)
             return (
               <article key={person.id} className={person.id === reign.handId ? 'card hand' : 'card'}>
                 <Portrait
@@ -483,18 +494,12 @@ export default function App() {
                     {person.office === 'king' ? ' · your king' : ''}
                     {person.id === reign.handId ? ' · the Hand' : ''}
                   </p>
-                  {suggestion ? (
-                    <p>
-                      {suggestion.san} · {suggestion.note}
-                      {reign.phase === 'play' ? (
-                        <button type="button" disabled={busy} onClick={() => heed(suggestion.uci)}>
-                          Play {suggestion.san}
-                        </button>
-                      ) : null}
-                    </p>
-                  ) : null}
-                  {reign.phase === 'play' && reign.discourseHeld && person.alive && !person.exiled ? (
-                    <button type="button" onClick={() => makeHand(person.id)}>
+                  {reign.phase === 'play' &&
+                  person.alive &&
+                  !person.exiled &&
+                  person.id !== reign.sentAbroadId &&
+                  !reign.spentHints.includes(person.id) ? (
+                    <button type="button" onClick={() => update((current) => void consult(current, person.id))}>
                       Consult
                     </button>
                   ) : null}
@@ -529,6 +534,16 @@ export default function App() {
       </p>
     </div>
   )
+}
+
+function hintSan(fen: string, uci: string): string {
+  const chess = new Chess(fen)
+  const moved = chess.move({
+    from: uci.slice(0, 2),
+    to: uci.slice(2, 4),
+    promotion: uci.length > 4 ? uci[4] : undefined,
+  })
+  return moved?.san ?? uci
 }
 
 function orderedCourt(reign: Reign, sortBy: CourtSort) {

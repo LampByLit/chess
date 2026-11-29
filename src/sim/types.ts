@@ -136,6 +136,9 @@ export interface Reign {
   capturedMajorIds: string[]
   discourseHeld: boolean
   discourseMoves: number
+  hints: Record<string, string>
+  spentHints: string[]
+  shownHintId: string
   privateCounsel: string[]
   lastLines: EngineLine[]
   suggestions: Suggestion[]
