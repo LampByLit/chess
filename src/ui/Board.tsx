@@ -1,14 +1,20 @@
 import { Chess, type Square } from 'chess.js'
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import {
   AmbientLight,
+  BackSide,
+  DataTexture,
   DirectionalLight,
   Mesh,
   MeshBasicMaterial,
+  MeshToonMaterial,
+  NearestFilter,
+  NoToneMapping,
   PerspectiveCamera,
   PlaneGeometry,
   Raycaster,
   Scene,
+  SRGBColorSpace,
   Vector2,
   WebGLRenderer,
   type Object3D,
@@ -69,6 +75,26 @@ function squareAt(x: number, z: number): string {
   return `${'abcdefgh'[file]}${rank + 1}`
 }
 
+function toonRamp(): DataTexture {
+  const data = new Uint8Array([18, 18, 22, 255, 255, 255, 255, 255])
+  const texture = new DataTexture(data, 2, 1)
+  texture.magFilter = NearestFilter
+  texture.minFilter = NearestFilter
+  texture.needsUpdate = true
+  return texture
+}
+
+function toonify(root: Object3D, tone: number, ramp: DataTexture) {
+  root.traverse((child) => {
+    if (!(child instanceof Mesh)) return
+    child.material = new MeshToonMaterial({ color: tone, gradientMap: ramp })
+    const shell = new Mesh(child.geometry, new MeshBasicMaterial({ color: 0x0a0a0a, side: BackSide }))
+    shell.scale.setScalar(1.05)
+    shell.raycast = () => undefined
+    child.add(shell)
+  })
+}
+
 function piecesOn(fen: string) {
   const chess = new Chess(fen)
   const list: { color: 'w' | 'b'; type: string; square: string }[] = []
@@ -98,18 +124,36 @@ export function Board({
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const view = useRef({ fen, selected, marks, disabled, onSquare })
   view.current = { fen, selected, marks, disabled, onSquare }
+  const [locked, setLocked] = useState(false)
+  const [radius, setRadius] = useState(1.52)
+  const cameraState = useRef({ radius: 1.52, locked: false })
+  cameraState.current = { radius, locked }
 
   useEffect(() => {
     const canvas = canvasRef.current
     if (!canvas) return
     const renderer = new WebGLRenderer({ canvas, antialias: true, alpha: true })
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2))
+    renderer.toneMapping = NoToneMapping
+    renderer.outputColorSpace = SRGBColorSpace
     const scene = new Scene()
-    const camera = new PerspectiveCamera(32, 1, 0.01, 20)
-    scene.add(new AmbientLight(0xffffff, 0.85))
-    const sun = new DirectionalLight(0xffffff, 1.4)
-    sun.position.set(0.4, 1.2, -0.6)
+    const camera = new PerspectiveCamera(36, 1, 0.01, 20)
+    const ramp = toonRamp()
+    scene.add(new AmbientLight(0xffffff, 0.22))
+    const sun = new DirectionalLight(0xffffff, 2.1)
+    sun.position.set(0.35, 2.4, -0.45)
     scene.add(sun)
+    const lightSquare = new MeshToonMaterial({ color: 0xf4f4f4, gradientMap: ramp })
+    const darkSquare = new MeshToonMaterial({ color: 0x1a1a1a, gradientMap: ramp })
+    for (let file = 0; file < 8; file += 1) {
+      for (let rank = 0; rank < 8; rank += 1) {
+        const tile = new Mesh(new PlaneGeometry(STEP * 0.98, STEP * 0.98), (file + rank) % 2 === 0 ? darkSquare : lightSquare)
+        tile.rotation.x = -Math.PI / 2
+        tile.position.set(ORIGIN + file * STEP, 0.02, ORIGIN + rank * STEP)
+        tile.name = 'board'
+        scene.add(tile)
+      }
+    }
     const tint = new MeshBasicMaterial({ color: 0x1a73e8, transparent: true, opacity: 0.35, depthWrite: false })
     const goal = new MeshBasicMaterial({ color: 0xf9ab00, transparent: true, opacity: 0.55, depthWrite: false })
     const dot = new MeshBasicMaterial({ color: 0x188038, transparent: true, opacity: 0.45, depthWrite: false })
@@ -129,8 +173,12 @@ export function Board({
     let alive = true
 
     const placeCamera = () => {
-      const radius = 0.78
-      camera.position.set(Math.sin(yaw) * Math.cos(pitch) * radius, 0.12 + Math.sin(pitch) * 0.55, Math.cos(yaw) * Math.cos(pitch) * radius)
+      const distance = cameraState.current.radius
+      camera.position.set(
+        Math.sin(yaw) * Math.cos(pitch) * distance,
+        0.16 + Math.sin(pitch) * distance * 0.72,
+        Math.cos(yaw) * Math.cos(pitch) * distance,
+      )
       camera.lookAt(0, 0.02, 0)
     }
 
@@ -210,10 +258,15 @@ export function Board({
       scene.add(gltf.scene)
       gltf.scene.traverse((node) => {
         const home = HOME[node.name]
-        if (!home) return
-        node.userData.square = home.square
-        if (home.color === 'b') node.rotation.y = Math.PI
-        actors.push({ mesh: node, color: home.color, type: home.type, square: home.square, template: true })
+        if (home) {
+          node.userData.square = home.square
+          if (home.color === 'b') node.rotation.y = Math.PI
+          toonify(node, home.color === 'w' ? 0xf7f7f7 : 0x141414, ramp)
+          actors.push({ mesh: node, color: home.color, type: home.type, square: home.square, template: true })
+          return
+        }
+        if (node.name !== 'board' || !(node instanceof Mesh)) return
+        node.material = new MeshToonMaterial({ color: 0x2a2a2a, gradientMap: ramp })
       })
       paint()
     })
@@ -232,11 +285,12 @@ export function Board({
       if (event.pointerId !== pointer || !canvas.hasPointerCapture(pointer)) return
       const dx = event.clientX - start.x
       const dy = event.clientY - start.y
+      if (cameraState.current.locked) return
       if (!drag && dx * dx + dy * dy < 16) return
       drag = true
       start.set(event.clientX, event.clientY)
       yaw -= dx * 0.008
-      pitch = Math.min(1.15, Math.max(0.25, pitch + dy * 0.005))
+      pitch = Math.min(1.2, Math.max(0.35, pitch + dy * 0.005))
     }
     const onUp = (event: PointerEvent) => {
       if (event.pointerId !== pointer) return
@@ -306,5 +360,25 @@ export function Board({
     }
   }, [])
 
-  return <canvas ref={canvasRef} className="board-view" aria-label="Chessboard" />
+  return (
+    <div className="board-frame">
+      <div className="board-zoom">
+        <button type="button" aria-label="Zoom out" onClick={() => setRadius((value) => Math.min(2.1, Math.round((value + 0.12) * 100) / 100))}>
+          −
+        </button>
+        <button type="button" aria-label="Zoom in" onClick={() => setRadius((value) => Math.max(0.9, Math.round((value - 0.12) * 100) / 100))}>
+          +
+        </button>
+      </div>
+      <button
+        type="button"
+        className={locked ? 'board-lock primary' : 'board-lock'}
+        aria-pressed={locked}
+        onClick={() => setLocked((value) => !value)}
+      >
+        {locked ? 'Locked' : 'Lock'}
+      </button>
+      <canvas ref={canvasRef} className="board-view" aria-label="Chessboard" />
+    </div>
+  )
 }

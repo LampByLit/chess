@@ -11,6 +11,7 @@ import {
   commandFromSpeech,
   consult,
   councilEvents,
+  dismissHint,
   createReign,
   dossier,
   effectiveElo,
@@ -342,8 +343,8 @@ export default function App() {
               <>
                 <h2>Your move</h2>
                 <p className="hint">
-                  Consult an officer to see their one move. Play it, or confirm it, and they stay silent for the rest of
-                  this battle. Discourse is offered every second battle.
+                  Consult an officer and their one move appears. Confirm plays it. Cancel hides it, and playing that
+                  move anyway still counts as their suggestion. Discourse is offered every second battle.
                 </p>
                 <div className="actions">
                   {reign.discourseHeld ? (
@@ -359,11 +360,6 @@ export default function App() {
                       }}
                     >
                       Discourse
-                    </button>
-                  ) : null}
-                  {shownHint ? (
-                    <button type="button" className="primary" disabled={busy} onClick={() => heed(shownHint)}>
-                      Confirm {hintSan(reign.fen, shownHint)}
                     </button>
                   ) : null}
                   <button type="button" disabled={!canResign(reign)} onClick={resign}>
@@ -499,9 +495,20 @@ export default function App() {
                   !person.exiled &&
                   person.id !== reign.sentAbroadId &&
                   !reign.spentHints.includes(person.id) ? (
-                    <button type="button" onClick={() => update((current) => void consult(current, person.id))}>
-                      Consult
-                    </button>
+                    reign.shownHintId === person.id && shownHint ? (
+                      <>
+                        <button type="button" className="primary" disabled={busy} onClick={() => heed(shownHint)}>
+                          Confirm
+                        </button>
+                        <button type="button" onClick={() => update((current) => dismissHint(current))}>
+                          Cancel
+                        </button>
+                      </>
+                    ) : (
+                      <button type="button" onClick={() => update((current) => void consult(current, person.id))}>
+                        Consult
+                      </button>
+                    )
                   ) : null}
                 </div>
               </article>
@@ -534,16 +541,6 @@ export default function App() {
       </p>
     </div>
   )
-}
-
-function hintSan(fen: string, uci: string): string {
-  const chess = new Chess(fen)
-  const moved = chess.move({
-    from: uci.slice(0, 2),
-    to: uci.slice(2, 4),
-    promotion: uci.length > 4 ? uci[4] : undefined,
-  })
-  return moved?.san ?? uci
 }
 
 function orderedCourt(reign: Reign, sortBy: CourtSort) {

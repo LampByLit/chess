@@ -10,6 +10,7 @@ import {
   beginPlay,
   consult,
   createReign,
+  dismissHint,
   effectiveElo,
   commandFromSpeech,
   finishBattle,
@@ -216,7 +217,8 @@ describe('play', () => {
     expect(consult(reign, queen.id)).toBe(true)
     expect(reign.hints[queen.id]).toBe('e2e4')
     expect(reign.shownHintId).toBe(queen.id)
-    expect(consult(reign, queen.id)).toBe(true)
+    dismissHint(reign)
+    expect(reign.shownHintId).toBe('')
     expect(reign.hints[queen.id]).toBe('e2e4')
     expect(playWhite(reign, 'e2', 'e4')).toBe('continue')
     expect(reign.spentHints).toContain(queen.id)

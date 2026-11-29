@@ -882,6 +882,11 @@ export function consult(reign: Reign, personId: string): boolean {
   return true
 }
 
+/** Hide the hint. The offered move stays theirs if the player still plays it. */
+export function dismissHint(reign: Reign) {
+  reign.shownHintId = ''
+}
+
 export function playUci(reign: Reign, uci: string): 'continue' | 'over' | 'illegal' {
   if (reign.phase !== 'play') return 'illegal'
   return applyUci(reign, uci)
