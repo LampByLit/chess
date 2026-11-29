@@ -21,7 +21,6 @@ import {
   promote,
   raiseMonument,
   reckoningEvents,
-  rename,
   renamePlayer,
   swearOath,
 } from './sim/reign'
@@ -265,6 +264,9 @@ export default function App() {
   const home = traditionById(reign.tradition)
   const war = traditionById(reign.attacker.conflict || reign.tradition)
   const hand = reign.people.find((person) => person.id === reign.handId)
+  const feudA = reign.people.find((person) => person.id === reign.feud?.a)
+  const feudB = reign.people.find((person) => person.id === reign.feud?.b)
+  const king = reign.people.find((person) => person.office === 'king') ?? reign.people[0]
   const marks = reign.suggestions.filter((item) => item.personId === reign.lastHeardId).flatMap((item) => [
     item.uci.slice(0, 2),
     item.uci.slice(2, 4),
@@ -280,10 +282,8 @@ export default function App() {
           </p>
           <h1>{playerLabel(reign)}</h1>
           <p className="lede">
-            {home.lord} of {reign.factions[0]?.name ?? 'the court'}. You move the white pieces. Your king,{' '}
-            {labelOf(reign.people.find((person) => person.office === 'king') ?? reign.people[0]!)}, is the officer on the
-            king’s square.             {reign.attacker.name || 'An enemy'} plays Black, at {attackerElo(reign.battle)} Elo, for{' '}
-            {reign.attacker.stake}. This war is told as {war.title}.
+            {home.lord} of {reign.factions[0]?.name ?? 'the court'}. You play White. {king ? labelOf(king) : 'The king'}{' '}
+            is your king. {reign.attacker.name || 'An enemy'} plays Black.
           </p>
           <label className="player-name">
             First name
@@ -303,14 +303,12 @@ export default function App() {
           </label>
         </div>
         <div className="meters">
-          <span>Battle {reign.battle}</span>
-          <span>Standing {reign.standing}</span>
-          <span>Morale {reign.morale}</span>
-          <span>Resignations {reign.resignationsLeft}</span>
-          <span>Engine {engine}</span>
-          <button type="button" onClick={startNew}>
-            New reign
-          </button>
+          <span className="chip">Battle {reign.battle}</span>
+          <span className="chip">{attackerElo(reign.battle)} Elo</span>
+          <span className="chip">Standing {reign.standing}</span>
+          <span className="chip">Morale {reign.morale}</span>
+          <span className="chip">Resignations {reign.resignationsLeft}</span>
+          <span className="chip">Engine {engine}</span>
         </div>
       </header>
 
@@ -323,37 +321,112 @@ export default function App() {
 
       <div className="layout">
         <section className="stage">
-          {reign.phase === 'negotiate' ? (
-            <section className="chronicle">
-              <h2>You resigned</h2>
-              {reckoningEvents(reign).map((event) => (
-                <p key={event.id}>{event.text}</p>
-              ))}
-              <p>Choose the terms. The reign continues.</p>
-              <div className="actions">
-                <button type="button" onClick={() => update((current) => void negotiate(current, 'tribute'))}>
-                  Tribute
-                </button>
-                <button type="button" onClick={() => update((current) => void negotiate(current, 'hostage'))}>
-                  Hostage
-                </button>
-                <button
-                  type="button"
-                  disabled={!bondAvailable(reign)}
-                  onClick={() => update((current) => void negotiate(current, 'bond'))}
-                >
-                  Bond the houses
-                </button>
-              </div>
-            </section>
-          ) : null}
+          <section className="step">
+            {reign.phase === 'council' ? (
+              <>
+                <h2>Before the battle</h2>
+                <p>
+                  {war.title}. {reign.attacker.name || 'An enemy'} comes for {reign.attacker.stake}.
+                </p>
+                {feudA && feudB && !reign.oath ? (
+                  <>
+                    <p className="hint">
+                      {labelOf(feudA)} and {labelOf(feudB)} are at odds. Swearing them to peace cools that feud and writes
+                      the oath into the chronicle. If the feud heats up again, the oath breaks.
+                    </p>
+                    <div className="actions">
+                      <button type="button" className="tonal" onClick={() => update((current) => void swearOath(current))}>
+                        Swear them to peace
+                      </button>
+                    </div>
+                  </>
+                ) : null}
+                {reign.oath ? <p className="hint">An oath is already in the chronicle.</p> : null}
+                <div className="actions">
+                  <button type="button" className="primary" disabled={busy} onClick={() => void openBattle()}>
+                    Open the battle
+                  </button>
+                </div>
+              </>
+            ) : null}
+            {reign.phase === 'play' ? (
+              <>
+                <h2>Your move</h2>
+                <p className="hint">You play White. Resign yields the field and opens terms. It does not end the reign.</p>
+                <div className="actions">
+                  <button type="button" disabled={!canResign(reign)} onClick={resign}>
+                    Resign ({reign.resignationsLeft} left)
+                  </button>
+                </div>
+              </>
+            ) : null}
+            {reign.phase === 'negotiate' ? (
+              <>
+                <h2>You resigned</h2>
+                <p className="hint">Choose the terms. The reign continues.</p>
+                <div className="actions">
+                  <button type="button" className="tonal" onClick={() => update((current) => void negotiate(current, 'tribute'))}>
+                    Tribute
+                  </button>
+                  <button type="button" className="tonal" onClick={() => update((current) => void negotiate(current, 'hostage'))}>
+                    Hostage
+                  </button>
+                  <button
+                    type="button"
+                    className="tonal"
+                    disabled={!bondAvailable(reign)}
+                    onClick={() => update((current) => void negotiate(current, 'bond'))}
+                  >
+                    Bond the houses
+                  </button>
+                </div>
+              </>
+            ) : null}
+            {reign.phase === 'reckoning' && reign.pendingPromotion ? (
+              <>
+                <h2>Name who rises</h2>
+                <p className="hint">A win requires a promotion before the next battle.</p>
+              </>
+            ) : null}
+            {reign.phase === 'reckoning' && !reign.pendingPromotion ? (
+              <>
+                <h2>After the battle</h2>
+                <div className="actions">
+                  {reign.lastResult === 'win' ? (
+                    <button
+                      type="button"
+                      className="tonal"
+                      disabled={reign.monumentThisBattle}
+                      onClick={() => update((current) => void raiseMonument(current))}
+                    >
+                      Raise a monument
+                    </button>
+                  ) : null}
+                  <button type="button" className="primary" onClick={() => update((current) => void advance(current))}>
+                    Next battle
+                  </button>
+                </div>
+              </>
+            ) : null}
+            {reign.phase === 'settled' ? (
+              <>
+                <h2>Terms are set</h2>
+                <div className="actions">
+                  <button type="button" className="primary" onClick={() => update((current) => void advance(current))}>
+                    Next battle
+                  </button>
+                </div>
+              </>
+            ) : null}
+            {reign.phase === 'ended' ? (
+              <>
+                <h2>The reign is over</h2>
+                <p>{reign.endReason}</p>
+              </>
+            ) : null}
+          </section>
           {reign.phase === 'play' || reign.phase === 'reckoning' || reign.phase === 'negotiate' || reign.phase === 'settled' ? (
-            <>
-              <p className="side">
-                {playerLabel(reign)} plays White. {reign.attacker.name || 'The enemy'} plays Black.
-              </p>
-              <Board fen={reign.fen} selected={selected} marks={marks} disabled={busy || reign.phase !== 'play'} onSquare={onSquare} />
-            </>
+            <Board fen={reign.fen} selected={selected} marks={marks} disabled={busy || reign.phase !== 'play'} onSquare={onSquare} />
           ) : null}
           {reign.phase === 'play' ? (
             <Chronicle
@@ -364,43 +437,10 @@ export default function App() {
             />
           ) : null}
           {reign.phase === 'council' ? <Chronicle title="Before the battle" events={councilEvents(reign)} /> : null}
-          {reign.phase === 'reckoning' || reign.phase === 'settled' ? (
+          {reign.phase === 'reckoning' || reign.phase === 'settled' || reign.phase === 'negotiate' ? (
             <Chronicle title="After the battle" events={reckoningEvents(reign)} />
           ) : null}
           {reign.phase === 'ended' ? <Chronicle title="The reign" events={reign.events} /> : null}
-          <div className="actions">
-            {reign.phase === 'council' && reign.feud && !reign.oath ? (
-              <button type="button" onClick={() => update((current) => void swearOath(current))}>
-                Let them swear
-              </button>
-            ) : null}
-            {reign.phase === 'council' ? (
-              <button type="button" disabled={busy} onClick={() => void openBattle()}>
-                Open the battle
-              </button>
-            ) : null}
-            {reign.phase === 'play' ? (
-              <button type="button" disabled={!canResign(reign)} onClick={resign}>
-                Resign ({reign.resignationsLeft} left)
-              </button>
-            ) : null}
-            {reign.phase === 'reckoning' && reign.lastResult === 'win' ? (
-              <button type="button" disabled={reign.monumentThisBattle} onClick={() => update((current) => void raiseMonument(current))}>
-                Raise a monument
-              </button>
-            ) : null}
-            {reign.phase === 'reckoning' && !reign.pendingPromotion ? (
-              <button type="button" onClick={() => update((current) => void advance(current))}>
-                Next battle
-              </button>
-            ) : null}
-            {reign.phase === 'settled' ? (
-              <button type="button" onClick={() => update((current) => void advance(current))}>
-                Next battle
-              </button>
-            ) : null}
-          </div>
-          {reign.phase === 'ended' ? <p className="lede">{reign.endReason}</p> : null}
           {reign.phase === 'reckoning' && reign.pendingPromotion ? (
             <Promotion reign={reign} onChoose={(id) => update((current) => void promote(current, id))} />
           ) : null}
@@ -448,27 +488,16 @@ export default function App() {
                       {suggestion.san} · {suggestion.note}
                       {reign.phase === 'play' ? (
                         <button type="button" disabled={busy} onClick={() => heed(suggestion.uci)}>
-                          Heed
+                          Play {suggestion.san}
                         </button>
                       ) : null}
                     </p>
                   ) : null}
                   {reign.phase === 'play' && reign.discourseHeld && person.alive && !person.exiled ? (
                     <button type="button" onClick={() => makeHand(person.id)}>
-                      Name as Hand
+                      Consult
                     </button>
                   ) : null}
-                  {reign.phase === 'play' ? null : (
-                    <label>
-                      Called
-                      <input
-                        key={`${person.id}:${person.called}`}
-                        defaultValue={person.called}
-                        placeholder={person.name}
-                        onBlur={(event) => update((current) => rename(current, person.id, event.target.value))}
-                      />
-                    </label>
-                  )}
                 </div>
               </article>
             )
@@ -490,8 +519,13 @@ export default function App() {
         </aside>
       </div>
       <p className="credit">
-        Portraits by Lisa Wischofsky. Chess board icon from{' '}
-        <a href="https://www.flaticon.com/free-icon/chess-board_8246334">Flaticon</a>.
+        <span>
+          Portraits by Lisa Wischofsky. Chess board icon from{' '}
+          <a href="https://www.flaticon.com/free-icon/chess-board_8246334">Flaticon</a>.
+        </span>
+        <button type="button" onClick={startNew}>
+          New reign
+        </button>
       </p>
     </div>
   )
