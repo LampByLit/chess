@@ -792,7 +792,12 @@ function applyUci(reign: Reign, uci: string): 'continue' | 'over' | 'illegal' {
   const promotion = uci.length > 4 ? uci[4] : undefined
   const moverId = reign.occupants[from]
   const victimId = reign.occupants[to]
-  const moved = chess.move({ from, to, promotion })
+  let moved: ReturnType<Chess['move']> | null = null
+  try {
+    moved = chess.move({ from, to, promotion })
+  } catch {
+    moved = null
+  }
   if (!moved) return 'illegal'
   if (moverId) delete reign.occupants[from]
   if (victimId) {
@@ -830,11 +835,16 @@ export function playWhite(reign: Reign, from: string, to: string): 'continue' | 
   if (chess.turn() !== 'w') return 'illegal'
   const uci = uciOf(from, to, reign.fen)
   const trial = new Chess(reign.fen)
-  const legal = trial.move({
-    from,
-    to,
-    promotion: uci.length > 4 ? uci[4] : undefined,
-  })
+  let legal: ReturnType<Chess['move']> | null = null
+  try {
+    legal = trial.move({
+      from,
+      to,
+      promotion: uci.length > 4 ? uci[4] : undefined,
+    })
+  } catch {
+    legal = null
+  }
   if (!legal) return 'illegal'
   noteHeed(reign, uci)
   const outcome = applyUci(reign, uci)
@@ -851,13 +861,31 @@ function spendHints(reign: Reign, uci: string) {
 }
 
 function sanOfUci(fen: string, uci: string): string {
-  const chess = new Chess(fen)
-  const moved = chess.move({
-    from: uci.slice(0, 2),
-    to: uci.slice(2, 4),
-    promotion: uci.length > 4 ? uci[4] : undefined,
-  })
-  return moved?.san ?? uci
+  try {
+    const chess = new Chess(fen)
+    const moved = chess.move({
+      from: uci.slice(0, 2),
+      to: uci.slice(2, 4),
+      promotion: uci.length > 4 ? uci[4] : undefined,
+    })
+    return moved?.san ?? uci
+  } catch {
+    return uci
+  }
+}
+
+function canPlay(fen: string, uci: string) {
+  try {
+    const chess = new Chess(fen)
+    chess.move({
+      from: uci.slice(0, 2),
+      to: uci.slice(2, 4),
+      promotion: uci.length > 4 ? uci[4] : undefined,
+    })
+    return true
+  } catch {
+    return false
+  }
 }
 
 /** One engine move for this officer, locked for the rest of the battle. */
@@ -867,7 +895,7 @@ export function consult(reign: Reign, personId: string): boolean {
   const person = personById(reign, personId)
   if (!person || !person.alive || person.exiled || person.id === reign.sentAbroadId) return false
   if (!reign.hints[personId]) {
-    const move = reign.lastLines.find((line) => line.move.length >= 4)?.move ?? ''
+    const move = reign.lastLines.find((line) => line.move.length >= 4 && canPlay(reign.fen, line.move))?.move ?? ''
     if (!move) return false
     reign.hints[personId] = move
     reign.suggestions = Object.entries(reign.hints).map(([id, uci]) => ({

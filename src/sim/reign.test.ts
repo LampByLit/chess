@@ -224,6 +224,23 @@ describe('play', () => {
     expect(reign.spentHints).toContain(queen.id)
     expect(consult(reign, queen.id)).toBe(false)
   })
+
+  it('ignores an illegal confirm instead of throwing', () => {
+    const reign = createReign(4)
+    reign.phase = 'play'
+    const fen = reign.fen
+    expect(playWhite(reign, 'e2', 'e5')).toBe('illegal')
+    expect(reign.fen).toBe(fen)
+    reign.lastLines = [
+      { move: 'e2e5', cp: 80, pv: ['e2e5'] },
+      { move: 'e2e4', cp: 20, pv: ['e2e4'] },
+    ]
+    const queen = reign.people.find((person) => person.office === 'queen')
+    expect(queen).toBeTruthy()
+    if (!queen) return
+    expect(consult(reign, queen.id)).toBe(true)
+    expect(reign.hints[queen.id]).toBe('e2e4')
+  })
 })
 
 describe('the Hand', () => {

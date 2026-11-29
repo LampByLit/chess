@@ -60,7 +60,23 @@ const HOME: Record<string, { square: string; color: 'w' | 'b'; type: string }> =
   piece_pawn_black_08: { square: 'h7', color: 'b', type: 'p' },
 }
 
-type Actor = { mesh: Object3D; color: 'w' | 'b'; type: string; square: string; template: boolean }
+type Actor = {
+  mesh: Object3D
+  color: 'w' | 'b'
+  type: string
+  square: string
+  template: boolean
+  x0: number
+  y0: number
+  z0: number
+  x1: number
+  y1: number
+  z1: number
+  t0: number
+  dur: number
+}
+
+const MOVE_MS = 1000
 
 function squareVector(square: string) {
   const file = square.charCodeAt(0) - 97
@@ -85,14 +101,17 @@ function toonRamp(): DataTexture {
 }
 
 function toonify(root: Object3D, tone: number, ramp: DataTexture) {
+  const meshes: Mesh[] = []
   root.traverse((child) => {
-    if (!(child instanceof Mesh)) return
+    if (child instanceof Mesh) meshes.push(child)
+  })
+  for (const child of meshes) {
     child.material = new MeshToonMaterial({ color: tone, gradientMap: ramp })
     const shell = new Mesh(child.geometry, new MeshBasicMaterial({ color: 0x0a0a0a, side: BackSide }))
-    shell.scale.setScalar(1.05)
+    shell.scale.setScalar(1.045)
     shell.raycast = () => undefined
     child.add(shell)
-  })
+  }
 }
 
 function piecesOn(fen: string) {
@@ -106,6 +125,78 @@ function piecesOn(fen: string) {
     }
   }
   return list
+}
+
+function stepBetween(before: string, after: string) {
+  if (!before || before === after) return null
+  let chess: Chess
+  try {
+    chess = new Chess(before)
+  } catch {
+    return null
+  }
+  for (const move of chess.moves({ verbose: true })) {
+    try {
+      const next = new Chess(before)
+      const played = next.move(move)
+      if (played && next.fen() === after) return { from: move.from, to: move.to }
+    } catch {
+      continue
+    }
+  }
+  return null
+}
+
+function squareDist(from: string, to: string) {
+  if (!from || !to) return 100
+  const file = from.charCodeAt(0) - to.charCodeAt(0)
+  const rank = Number(from[1]) - Number(to[1])
+  return file * file + rank * rank
+}
+
+function blankActor(mesh: Object3D, color: 'w' | 'b', type: string, square: string, template: boolean): Actor {
+  return {
+    mesh,
+    color,
+    type,
+    square,
+    template,
+    x0: mesh.position.x,
+    y0: mesh.position.y,
+    z0: mesh.position.z,
+    x1: mesh.position.x,
+    y1: mesh.position.y,
+    z1: mesh.position.z,
+    t0: 0,
+    dur: 0,
+  }
+}
+
+function park(actor: Actor, square: string, animate: boolean, now: number) {
+  const at = squareVector(square)
+  const born = actor.square === ''
+  const same = actor.square === square
+  actor.square = square
+  actor.mesh.visible = true
+  actor.mesh.userData.square = square
+  if (same) return
+  if (!animate || born) {
+    actor.mesh.position.set(at.x, at.y, at.z)
+    actor.x0 = actor.x1 = at.x
+    actor.y0 = actor.y1 = at.y
+    actor.z0 = actor.z1 = at.z
+    actor.t0 = now
+    actor.dur = 0
+    return
+  }
+  actor.x0 = actor.mesh.position.x
+  actor.y0 = actor.mesh.position.y
+  actor.z0 = actor.mesh.position.z
+  actor.x1 = at.x
+  actor.y1 = at.y
+  actor.z1 = at.z
+  actor.t0 = now
+  actor.dur = MOVE_MS
 }
 
 export function Board({
@@ -182,7 +273,9 @@ export function Board({
       camera.lookAt(0, 0.02, 0)
     }
 
-    const paint = () => {
+    let placedFen = ''
+
+    const paintMarks = () => {
       const current = view.current
       let chess: Chess | null = null
       try {
@@ -209,36 +302,82 @@ export function Board({
         plate.material = spot.kind === 'hint' ? goal : spot.kind === 'target' ? dot : tint
         plate.visible = true
       })
-      if (!chess) return
-      const needed = piecesOn(current.fen)
+    }
+
+    const mintQueen = (color: 'w' | 'b', now: number) => {
+      const source = actors.find((item) => item.template && item.color === color && item.type === 'q')
+      if (!source) return undefined
+      const mesh = source.mesh.clone(true)
+      mesh.visible = true
+      scene.add(mesh)
+      const actor = blankActor(mesh, color, 'q', '', false)
+      actor.t0 = now
+      actors.push(actor)
+      return actor
+    }
+
+    const reposition = (fen: string, previous: string, animate: boolean, now: number) => {
+      let needed: { color: 'w' | 'b'; type: string; square: string }[]
+      try {
+        needed = piecesOn(fen)
+      } catch {
+        return
+      }
+      const step = animate ? stepBetween(previous, fen) : null
       const used = new Set<Actor>()
-      for (const spec of needed) {
-        let actor = actors.find((item) => !used.has(item) && item.color === spec.color && item.type === spec.type && item.square === spec.square)
-        if (!actor) {
-          actor = actors.find((item) => !used.has(item) && item.color === spec.color && item.type === spec.type)
-        }
-        if (!actor && spec.type === 'q') {
-          const queen = actors.find((item) => item.template && item.color === spec.color && item.type === 'q')
+      if (step) {
+        const mover = actors.find((item) => !item.template && item.square === step.from)
+        const dest = needed.find((spec) => spec.square === step.to)
+        if (mover && dest && mover.color === dest.color && mover.type === dest.type) {
+          used.add(mover)
+          park(mover, dest.square, true, now)
+        } else if (mover && dest && mover.color === dest.color && dest.type === 'q') {
+          const queen =
+            actors.find((item) => !item.template && !item.square && item.color === dest.color && item.type === 'q') ??
+            mintQueen(dest.color, now)
           if (queen) {
-            const mesh = queen.mesh.clone(true)
-            scene.add(mesh)
-            actor = { mesh, color: spec.color, type: 'q', square: '', template: false }
-            actors.push(actor)
+            queen.mesh.position.copy(mover.mesh.position)
+            queen.square = step.from
+            used.add(queen)
+            park(queen, dest.square, true, now)
           }
         }
+      }
+      const open: { color: 'w' | 'b'; type: string; square: string }[] = []
+      for (const spec of needed) {
+        if ([...used].some((item) => item.square === spec.square)) continue
+        const stay = actors.find(
+          (item) => !item.template && !used.has(item) && item.square === spec.square && item.color === spec.color && item.type === spec.type,
+        )
+        if (!stay) {
+          open.push(spec)
+          continue
+        }
+        used.add(stay)
+        if (!animate) {
+          const at = squareVector(spec.square)
+          stay.mesh.position.set(at.x, at.y, at.z)
+          stay.x0 = stay.x1 = at.x
+          stay.y0 = stay.y1 = at.y
+          stay.z0 = stay.z1 = at.z
+          stay.dur = 0
+          stay.mesh.visible = true
+          stay.mesh.userData.square = spec.square
+        }
+      }
+      for (const spec of open) {
+        const pool = actors.filter((item) => !item.template && !used.has(item) && item.color === spec.color && item.type === spec.type)
+        pool.sort((a, b) => squareDist(a.square, spec.square) - squareDist(b.square, spec.square))
+        let actor: Actor | undefined = pool.find((item) => item.square) ?? pool[0]
+        if (!actor && spec.type === 'q') actor = mintQueen(spec.color, now)
         if (!actor) continue
         used.add(actor)
-        actor.square = spec.square
-        actor.mesh.visible = true
-        actor.mesh.userData.square = spec.square
-        const at = squareVector(spec.square)
-        actor.mesh.userData.tx = at.x
-        actor.mesh.userData.ty = at.y
-        actor.mesh.userData.tz = at.z
+        park(actor, spec.square, animate, now)
       }
       for (const actor of actors) {
-        if (used.has(actor)) continue
+        if (actor.template || used.has(actor)) continue
         actor.mesh.visible = false
+        actor.square = ''
         actor.mesh.userData.square = ''
       }
     }
@@ -262,13 +401,23 @@ export function Board({
           node.userData.square = home.square
           if (home.color === 'b') node.rotation.y = Math.PI
           toonify(node, home.color === 'w' ? 0xf7f7f7 : 0x141414, ramp)
-          actors.push({ mesh: node, color: home.color, type: home.type, square: home.square, template: true })
+          actors.push(blankActor(node, home.color, home.type, home.square, false))
+          if (home.type === 'q') {
+            const spare = node.clone(true)
+            spare.visible = false
+            spare.traverse((child) => {
+              child.raycast = () => undefined
+            })
+            scene.add(spare)
+            actors.push(blankActor(spare, home.color, 'q', '', true))
+          }
           return
         }
         if (node.name !== 'board' || !(node instanceof Mesh)) return
         node.material = new MeshToonMaterial({ color: 0x2a2a2a, gradientMap: ramp })
       })
-      paint()
+      reposition(view.current.fen, '', false, performance.now())
+      placedFen = view.current.fen
     })
 
     const raycaster = new Raycaster()
@@ -326,22 +475,24 @@ export function Board({
     resize()
     placeCamera()
 
-    let last = performance.now()
     const tick = (now: number) => {
       if (!alive) return
-      const dt = Math.min(0.05, (now - last) / 1000)
-      last = now
-      paint()
+      if (actors.length > 0 && view.current.fen !== placedFen) {
+        const animate = placedFen !== ''
+        reposition(view.current.fen, placedFen, animate, now)
+        placedFen = view.current.fen
+      }
+      paintMarks()
       for (const actor of actors) {
-        if (!actor.mesh.visible) continue
-        const tx = Number(actor.mesh.userData.tx)
-        const ty = Number(actor.mesh.userData.ty)
-        const tz = Number(actor.mesh.userData.tz)
-        if (!Number.isFinite(tx)) continue
-        const rate = 1 - Math.exp(-10 * dt)
-        actor.mesh.position.x += (tx - actor.mesh.position.x) * rate
-        actor.mesh.position.y += (ty - actor.mesh.position.y) * rate
-        actor.mesh.position.z += (tz - actor.mesh.position.z) * rate
+        if (!actor.mesh.visible || actor.template) continue
+        const u = actor.dur <= 0 ? 1 : Math.min(1, (now - actor.t0) / actor.dur)
+        const s = u * u * (3 - 2 * u)
+        const arc = Math.sin(Math.PI * u) * (actor.type === 'n' ? 0.06 : 0.018)
+        actor.mesh.position.set(
+          actor.x0 + (actor.x1 - actor.x0) * s,
+          actor.y0 + (actor.y1 - actor.y0) * s + arc,
+          actor.z0 + (actor.z1 - actor.z0) * s,
+        )
       }
       placeCamera()
       renderer.render(scene, camera)

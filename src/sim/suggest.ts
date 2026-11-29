@@ -3,13 +3,17 @@ import { moodLevel, rivalId } from './mood'
 import type { EngineLine, Person, Reign, Suggestion } from './types'
 
 function sanOf(fen: string, uci: string): string {
-  const chess = new Chess(fen)
-  const moved = chess.move({
-    from: uci.slice(0, 2),
-    to: uci.slice(2, 4),
-    promotion: uci.length > 4 ? uci[4] : undefined,
-  })
-  return moved?.san ?? uci
+  try {
+    const chess = new Chess(fen)
+    const moved = chess.move({
+      from: uci.slice(0, 2),
+      to: uci.slice(2, 4),
+      promotion: uci.length > 4 ? uci[4] : undefined,
+    })
+    return moved?.san ?? uci
+  } catch {
+    return uci
+  }
 }
 
 export function occupantSquare(reign: Reign, id: string): string {
@@ -29,12 +33,16 @@ function lineIndex(person: Person, attackerElo: number, count: number): number {
 }
 
 function plays(fen: string, uci: string) {
-  const chess = new Chess(fen)
-  return chess.move({
-    from: uci.slice(0, 2),
-    to: uci.slice(2, 4),
-    promotion: uci.length > 4 ? uci[4] : undefined,
-  })
+  try {
+    const chess = new Chess(fen)
+    return chess.move({
+      from: uci.slice(0, 2),
+      to: uci.slice(2, 4),
+      promotion: uci.length > 4 ? uci[4] : undefined,
+    })
+  } catch {
+    return null
+  }
 }
 
 /** A legal move that walks the rival onto a square the enemy already attacks. */
