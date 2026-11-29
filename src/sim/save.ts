@@ -16,6 +16,7 @@ export function loadReign(): Reign | null {
     if (!parsed.hints || typeof parsed.hints !== 'object') parsed.hints = {}
     if (!Array.isArray(parsed.spentHints)) parsed.spentHints = []
     if (typeof parsed.shownHintId !== 'string') parsed.shownHintId = ''
+    if (typeof parsed.councilAct !== 'string') parsed.councilAct = ''
     return parsed as Reign
   } catch {
     return null

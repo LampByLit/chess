@@ -76,7 +76,8 @@ type Actor = {
   dur: number
 }
 
-const MOVE_MS = 1000
+const MOVE_MS = 2200
+const PIECE_SCALE = 0.68
 
 function squareVector(square: string) {
   const file = square.charCodeAt(0) - 97
@@ -100,15 +101,15 @@ function toonRamp(): DataTexture {
   return texture
 }
 
-function toonify(root: Object3D, tone: number, ramp: DataTexture) {
+function toonify(root: Object3D, tone: number, ink: number, weight: number, ramp: DataTexture) {
   const meshes: Mesh[] = []
   root.traverse((child) => {
     if (child instanceof Mesh) meshes.push(child)
   })
   for (const child of meshes) {
     child.material = new MeshToonMaterial({ color: tone, gradientMap: ramp })
-    const shell = new Mesh(child.geometry, new MeshBasicMaterial({ color: 0x0a0a0a, side: BackSide }))
-    shell.scale.setScalar(1.045)
+    const shell = new Mesh(child.geometry, new MeshBasicMaterial({ color: ink, side: BackSide }))
+    shell.scale.setScalar(weight)
     shell.raycast = () => undefined
     child.add(shell)
   }
@@ -402,7 +403,8 @@ export function Board({
         if (home) {
           node.userData.square = home.square
           if (home.color === 'b') node.rotation.y = Math.PI
-          toonify(node, home.color === 'w' ? 0xf7f7f7 : 0x141414, ramp)
+          toonify(node, home.color === 'w' ? 0xf4f4f4 : 0x3a3a3a, home.color === 'w' ? 0x000000 : 0xffffff, home.color === 'w' ? 1.12 : 1.2, ramp)
+          node.scale.multiplyScalar(PIECE_SCALE)
           actors.push(blankActor(node, home.color, home.type, home.square, false))
           if (home.type === 'q') {
             const spare = node.clone(true)

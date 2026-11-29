@@ -9,6 +9,7 @@ import {
   type BattleEnd,
   type Bias,
   type ChronicleEvent,
+  type CouncilChoice,
   type Faction,
   type FormalAct,
   type Pawn,
@@ -79,6 +80,11 @@ function say(
   }
   reign.events.push(event)
   return event
+}
+
+function highlightLast(reign: Reign) {
+  const event = reign.events[reign.events.length - 1]
+  if (event) event.highlight = true
 }
 
 function addGrievance(reign: Reign, fromId: string, toId: string, amount: number) {
@@ -168,6 +174,7 @@ export function createReign(seed: number): Reign {
     commandsLeft: 0,
     feud: null,
     oath: null,
+    councilAct: '',
     overmightyId: '',
     sentAbroadId: '',
     abroadCooldown: 0,
@@ -420,6 +427,7 @@ function composeBattle(reign: Reign) {
   reign.treatyLost = 0
   reign.pendingPromotion = false
   reign.lastResult = ''
+  reign.councilAct = ''
   reign.phase = 'council'
   for (const person of reign.people) {
     person.ignoredStreak = Math.max(0, person.ignoredStreak - 1)
@@ -428,7 +436,7 @@ function composeBattle(reign: Reign) {
 }
 
 export function swearOath(reign: Reign): boolean {
-  if (reign.phase !== 'council' || !reign.feud || reign.oath) return false
+  if (reign.phase !== 'council' || !reign.feud || reign.oath || reign.councilAct) return false
   const a = personById(reign, reign.feud.a)
   const b = personById(reign, reign.feud.b)
   if (!a || !b) return false
@@ -439,6 +447,152 @@ export function swearOath(reign: Reign): boolean {
     a: labelOf(a),
     b: labelOf(b),
   })
+  highlightLast(reign)
+  reign.councilAct = 'swear'
+  return true
+}
+
+function courtOfficers(reign: Reign): Person[] {
+  return living(reign).filter((person) => person.office !== 'king' && person.id !== reign.sentAbroadId)
+}
+
+function byInfluence(people: Person[], direction: 'loud' | 'quiet'): Person | undefined {
+  const sorted = [...people].sort((a, b) => a.influence - b.influence || a.name.localeCompare(b.name))
+  return direction === 'quiet' ? sorted[0] : sorted[sorted.length - 1]
+}
+
+function noticeCandidate(reign: Reign) {
+  return [...reign.pawns]
+    .filter((pawn) => !pawn.noticed)
+    .sort((a, b) => a.file.charCodeAt(0) - b.file.charCodeAt(0))[0]
+}
+
+function heirCandidate(reign: Reign) {
+  if (reign.pawns.some((pawn) => pawn.heir)) return undefined
+  return [...reign.pawns].sort((a, b) => a.file.charCodeAt(0) - b.file.charCodeAt(0))[0]
+}
+
+export function councilOptions(reign: Reign): { id: CouncilChoice; label: string; detail: string }[] {
+  if (reign.phase !== 'council' || reign.councilAct) return []
+  const options: { id: CouncilChoice; label: string; detail: string }[] = []
+  const officers = courtOfficers(reign)
+  const quiet = byInfluence(officers, 'quiet')
+  const loud = byInfluence(officers, 'loud')
+  if (reign.feud && !reign.oath) {
+    const a = personById(reign, reign.feud.a)
+    const b = personById(reign, reign.feud.b)
+    if (a && b) {
+      options.push({
+        id: 'swear',
+        label: 'Swear them to peace',
+        detail: `${labelOf(a)} and ${labelOf(b)} cool their grievance, and the chronicle keeps the oath.`,
+      })
+    }
+  }
+  if (quiet && loud && quiet.id !== loud.id) {
+    options.push({
+      id: 'favor',
+      label: `Favor ${labelOf(quiet)}`,
+      detail: `${labelOf(quiet)} gains influence. ${labelOf(loud)} resents the preference.`,
+    })
+  }
+  if (loud) {
+    options.push({
+      id: 'snub',
+      label: `Snub ${labelOf(loud)}`,
+      detail: `${labelOf(loud)} loses influence and loyalty, and remembers the slight.`,
+    })
+  }
+  if (!reign.sentAbroadId && loud) {
+    options.push({
+      id: 'abroad',
+      label: `Send ${labelOf(loud)} abroad`,
+      detail: `${labelOf(loud)} gives no counsel this battle, and the next attacker is a step softer.`,
+    })
+  }
+  const pawn = noticeCandidate(reign)
+  if (pawn) {
+    options.push({
+      id: 'notice',
+      label: `Notice ${labelOf(pawn)}`,
+      detail: `The pawnship of the ${pawn.file} file is written into the chronicle.`,
+    })
+  }
+  const heir = heirCandidate(reign)
+  if (heir) {
+    options.push({
+      id: 'heir',
+      label: `Name ${labelOf(heir)} heir`,
+      detail: `${labelOf(heir)} of the ${heir.file} file is marked to rise, and a waiting officer is cut off.`,
+    })
+  }
+  return options
+}
+
+export function chooseCouncil(reign: Reign, choice: CouncilChoice): boolean {
+  if (reign.phase !== 'council' || reign.councilAct) return false
+  if (!councilOptions(reign).some((option) => option.id === choice)) return false
+  if (choice === 'swear') return swearOath(reign)
+  const officers = courtOfficers(reign)
+  const quiet = byInfluence(officers, 'quiet')
+  const loud = byInfluence(officers, 'loud')
+  if (choice === 'favor' && quiet && loud && quiet.id !== loud.id) {
+    quiet.influence += 6
+    quiet.loyalty = Math.min(100, quiet.loyalty + 4)
+    addGrievance(reign, loud.id, quiet.id, 3)
+    say(reign, 'PlayerFavor', 'council', 'You favor <name> before the battle. Their voice carries further, and <other> resents it.', {
+      name: labelOf(quiet),
+      other: labelOf(loud),
+    })
+  } else if (choice === 'snub' && loud) {
+    loud.influence = Math.max(8, loud.influence - 5)
+    loud.loyalty = Math.max(0, loud.loyalty - 6)
+    const king = reign.people.find((person) => person.office === 'king')
+    if (king) addGrievance(reign, loud.id, king.id, 4)
+    say(reign, 'PlayerSnub', 'council', 'You snub <name> before the battle. Their influence and loyalty thin, and they remember it.', {
+      name: labelOf(loud),
+    })
+  } else if (choice === 'abroad' && loud && !reign.sentAbroadId) {
+    reign.sentAbroadId = loud.id
+    reign.eloRelief += 20
+    say(
+      reign,
+      'PlayerAbroad',
+      'council',
+      'You send <name> abroad before the battle. They give no counsel, and the next attacker is a step softer.',
+      { name: labelOf(loud) },
+    )
+  } else if (choice === 'notice') {
+    const pawn = noticeCandidate(reign)
+    if (!pawn) return false
+    pawn.noticed = true
+    const note = `noticed before battle ${reign.battle}`
+    if (!pawn.distinguished.includes(note)) pawn.distinguished.push(note)
+    say(reign, 'PlayerNotice', 'council', 'You notice <name> of the pawnship of the <file> file. The chronicle writes the name.', {
+      name: labelOf(pawn),
+      file: pawn.file,
+    })
+  } else if (choice === 'heir') {
+    const pawn = heirCandidate(reign)
+    if (!pawn) return false
+    for (const other of reign.pawns) other.heir = other.id === pawn.id
+    pawn.noticed = true
+    pawn.bonusLives += 1
+    const waiting = byInfluence(officers, 'loud')
+    const king = reign.people.find((person) => person.office === 'king')
+    if (waiting && king) addGrievance(reign, waiting.id, king.id, 3)
+    say(
+      reign,
+      'PlayerHeir',
+      'council',
+      'You name <name> heir from the pawnship of the <file> file. <other> is cut off.',
+      { name: labelOf(pawn), file: pawn.file, other: waiting ? labelOf(waiting) : 'A waiting officer' },
+    )
+  } else {
+    return false
+  }
+  highlightLast(reign)
+  reign.councilAct = choice
   return true
 }
 

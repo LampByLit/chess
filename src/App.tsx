@@ -24,7 +24,8 @@ import {
   raiseMonument,
   reckoningEvents,
   renamePlayer,
-  swearOath,
+  chooseCouncil,
+  councilOptions,
 } from './sim/reign'
 import { clearReign, loadReign, saveReign } from './sim/save'
 import { moodLevel } from './sim/mood'
@@ -256,8 +257,7 @@ export default function App() {
   const home = traditionById(reign.tradition)
   const war = traditionById(reign.attacker.conflict || reign.tradition)
   const hand = reign.people.find((person) => person.id === reign.handId)
-  const feudA = reign.people.find((person) => person.id === reign.feud?.a)
-  const feudB = reign.people.find((person) => person.id === reign.feud?.b)
+  const acts = councilOptions(reign)
   const king = reign.people.find((person) => person.office === 'king') ?? reign.people[0]
   const shownHint = reign.shownHintId ? (reign.hints[reign.shownHintId] ?? '') : ''
   const marks = shownHint.length >= 4 ? [shownHint.slice(0, 2), shownHint.slice(2, 4)] : []
@@ -318,20 +318,21 @@ export default function App() {
                 <p>
                   {war.title}. {reign.attacker.name || 'An enemy'} comes for {reign.attacker.stake}.
                 </p>
-                {feudA && feudB && !reign.oath ? (
-                  <>
-                    <p className="hint">
-                      {labelOf(feudA)} and {labelOf(feudB)} are at odds. Swearing them to peace cools that feud and writes
-                      the oath into the chronicle. If the feud heats up again, the oath breaks.
-                    </p>
-                    <div className="actions">
-                      <button type="button" className="tonal" onClick={() => update((current) => void swearOath(current))}>
-                        Swear them to peace
-                      </button>
-                    </div>
-                  </>
-                ) : null}
-                {reign.oath ? <p className="hint">An oath is already in the chronicle.</p> : null}
+                <p className="hint">Choose one act. It is marked in the chronicle, and the others wait until the next battle.</p>
+                {reign.councilAct ? (
+                  <p className="hint">That is your act for this battle.</p>
+                ) : (
+                  <ul className="choices">
+                    {acts.map((option) => (
+                      <li key={option.id}>
+                        <button type="button" className="tonal" onClick={() => update((current) => void chooseCouncil(current, option.id))}>
+                          {option.label}
+                        </button>
+                        <span className="hint">{option.detail}</span>
+                      </li>
+                    ))}
+                  </ul>
+                )}
                 <div className="actions">
                   <button type="button" className="primary" disabled={busy} onClick={() => void openBattle()}>
                     Open the battle
@@ -475,6 +476,8 @@ export default function App() {
                 <Portrait
                   spec={{
                     id: person.id,
+                    name: person.name,
+                    reignSeed: reign.seed,
                     hue: reign.factions.find((house) => house.id === person.factionId)?.hue ?? 20,
                     office: person.office,
                     mood: moodLevel(person, reign),
@@ -559,12 +562,14 @@ function orderedCourt(reign: Reign, sortBy: CourtSort) {
   })
 }
 
-function Chronicle({ title, events }: { title: string; events: { id: number; text: string }[] }) {
+function Chronicle({ title, events }: { title: string; events: { id: number; text: string; highlight?: boolean }[] }) {
   return (
     <section className="chronicle">
       <h2>{title}</h2>
       {events.map((event) => (
-        <p key={event.id}>{event.text}</p>
+        <p key={event.id} className={event.highlight ? 'act' : undefined}>
+          {event.text}
+        </p>
       ))}
     </section>
   )

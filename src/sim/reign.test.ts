@@ -17,6 +17,8 @@ import {
   negotiate,
   openDiscourse,
   playWhite,
+  chooseCouncil,
+  councilOptions,
   promote,
   renamePlayer,
   swearOath,
@@ -111,7 +113,9 @@ describe('court', () => {
     expect(reign.feud).toBeTruthy()
     expect(swearOath(reign)).toBe(true)
     expect(reign.oath).toBeTruthy()
-    expect(reign.events.some((event) => event.name === 'OathSworn')).toBe(true)
+    expect(reign.events.some((event) => event.name === 'OathSworn' && event.highlight)).toBe(true)
+    expect(reign.councilAct).toBe('swear')
+    expect(councilOptions(reign)).toHaveLength(0)
     reign.phase = 'play'
     reign.treatyTaken = 3
     reign.treatyLost = 1
@@ -304,13 +308,24 @@ describe('chronicle voices', () => {
 })
 
 describe('avatars and words', () => {
-  it('draws a stable unique portrait for each id', () => {
-    const spec = { id: 'major-1', hue: 20, office: 'queen', mood: 'angry', scars: 1 }
+  it('draws a new face for each reign and each person', () => {
+    const spec = { id: 'major-1', name: 'Ada', reignSeed: 1, hue: 20, office: 'king', mood: 'neutral', scars: 0 }
     const first = avatarSvg(spec)
-    const second = avatarSvg({ ...spec, id: 'major-2' })
     expect(first.startsWith('<svg')).toBe(true)
     expect(first).toBe(avatarSvg(spec))
-    expect(first).not.toBe(second)
+    expect(first).not.toBe(avatarSvg({ ...spec, reignSeed: 2 }))
+    expect(first).not.toBe(avatarSvg({ ...spec, id: 'major-2', name: 'Bea', office: 'queen' }))
+  })
+
+  it('allows one highlighted act before the battle', () => {
+    const reign = createReign(8)
+    expect(councilOptions(reign).length).toBeGreaterThan(1)
+    expect(chooseCouncil(reign, 'favor')).toBe(true)
+    expect(reign.councilAct).toBe('favor')
+    expect(chooseCouncil(reign, 'snub')).toBe(false)
+    expect(swearOath(reign)).toBe(false)
+    const act = [...reign.events].reverse().find((event) => event.highlight)
+    expect(act?.text.toLowerCase()).toContain('favor')
   })
 
   it('counts and trims model words', () => {

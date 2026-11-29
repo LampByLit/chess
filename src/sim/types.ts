@@ -79,7 +79,10 @@ export interface ChronicleEvent {
   battle: number
   scene: Scene
   text: string
+  highlight?: boolean
 }
+
+export type CouncilChoice = 'swear' | 'favor' | 'snub' | 'abroad' | 'notice' | 'heir'
 
 export interface Attacker {
   name: string
@@ -125,6 +128,7 @@ export interface Reign {
   commandsLeft: number
   feud: { a: string; b: string } | null
   oath: { a: string; b: string } | null
+  councilAct: CouncilChoice | ''
   overmightyId: string
   sentAbroadId: string
   abroadCooldown: number

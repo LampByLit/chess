@@ -215,6 +215,16 @@ h2 { font-size: 1.125rem; }
 .card { display: flex; gap: 12px; align-items: center; }
 .card.hand { box-shadow: 0 0 0 2px #1a73e8, 0 1px 2px rgba(60, 64, 67, 0.3); }
 .card p, .chronicle p, .discourse p, .step p { margin: 0; }
+.choices { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.choices li { display: grid; gap: 2px; justify-items: start; }
+.chronicle p.act {
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: #e8f0fe;
+  box-shadow: inset 3px 0 0 #1a73e8;
+  color: #174ea6;
+  font-weight: 500;
+}
 .portrait svg { width: 48px; height: 48px; display: block; border-radius: 50%; }
 
 .user { color: #174ea6; }

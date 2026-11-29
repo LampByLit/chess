@@ -6,27 +6,20 @@ export type { AvatarSpec }
 
 const style = { create, meta, schema }
 
-const LONG_HAIR: NonNullable<Options['hair']> = [
-  'long01',
-  'long04',
-  'long08',
-  'long12',
-  'long16',
-  'long20',
-  'long24',
+const WARM_MOUTH: NonNullable<Options['mouth']> = ['variant01', 'variant02', 'variant05', 'variant08', 'variant10']
+const HARD_MOUTH: NonNullable<Options['mouth']> = ['variant22', 'variant24', 'variant26', 'variant28', 'variant30']
+const SKIN: NonNullable<Options['skinColor']> = [
+  'f2d3b1',
+  'ffdbac',
+  'e0ac69',
+  'c68642',
+  'ecad80',
+  '8d5524',
+  '9e5622',
+  '763900',
+  '6b3e26',
+  'd4a574',
 ]
-const SHORT_HAIR: NonNullable<Options['hair']> = [
-  'short01',
-  'short04',
-  'short07',
-  'short10',
-  'short13',
-  'short16',
-  'short19',
-]
-const WARM_MOUTH: NonNullable<Options['mouth']> = ['variant01', 'variant02', 'variant05', 'variant08']
-const HARD_MOUTH: NonNullable<Options['mouth']> = ['variant22', 'variant24', 'variant26', 'variant28']
-const STILL_MOUTH: NonNullable<Options['mouth']> = ['variant10', 'variant12', 'variant14', 'variant16']
 
 function hueHex(hue: number): string {
   const h = ((hue % 360) + 360) % 360
@@ -43,24 +36,28 @@ function hueHex(hue: number): string {
   return `${channel(0)}${channel(8)}${channel(4)}`
 }
 
-/** A unique face from the character's own record. Drawn locally, no image service. */
+function faceHue(seed: string, house: number): number {
+  let mix = house
+  for (let i = 0; i < seed.length; i += 1) mix = (mix * 33 + seed.charCodeAt(i)) % 360
+  return mix
+}
+
+/** A face drawn from this reign and this person. The same record always draws the same face. */
 export function avatarSvg(spec: AvatarSpec): string {
-  const hair = spec.office === 'queen' || spec.office.includes('bishop') ? LONG_HAIR : SHORT_HAIR
-  const mouth =
-    spec.mood === 'happy' ? WARM_MOUTH : spec.mood === 'angry' || spec.mood === 'furious' ? HARD_MOUTH : STILL_MOUTH
+  const seed = `${spec.reignSeed}:${spec.id}:${spec.name}`
+  const mood = spec.mood === 'happy' ? WARM_MOUTH : spec.mood === 'angry' || spec.mood === 'furious' ? HARD_MOUTH : undefined
   return createAvatar(style, {
-    seed: spec.id,
+    seed,
     size: 128,
     radius: 12,
     randomizeIds: false,
-    backgroundColor: [hueHex(spec.hue)],
+    backgroundColor: [hueHex(faceHue(seed, spec.hue))],
     backgroundType: ['solid'],
-    hair,
+    skinColor: SKIN,
     hairProbability: 100,
-    mouth,
-    features: spec.scars > 0 ? ['freckles', 'birthmark'] : ['blush'],
+    ...(mood ? { mouth: mood } : {}),
     featuresProbability: spec.scars > 0 ? 100 : 40,
-    glassesProbability: spec.office.includes('bishop') ? 80 : 15,
-    earringsProbability: spec.office === 'queen' ? 70 : 0,
+    glassesProbability: 20,
+    earringsProbability: 25,
   }).toString()
 }
