@@ -22,6 +22,7 @@ import {
   START_FEN,
   labelOf,
   officeTitle,
+  playerLabel,
 } from './types'
 
 const FILES = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h']
@@ -160,6 +161,7 @@ export function createReign(seed: number): Reign {
     nextId: 1,
     attacker: { name: '', elo: 2500, reason: '', stake: '', conflict: tradition.id },
     enemyName: `${inventName(rng, used)} of ${inventName(rng, used)}`,
+    playerName: inventName(rng, used),
     tradition: tradition.id,
     lastConflict: '',
     handId: '',
@@ -195,8 +197,12 @@ export function createReign(seed: number): Reign {
     reign,
     'ReignOpened',
     'council',
-    '<house> keeps eight officers of the <court>, and the pawnship waits beneath them. <banner>',
-    { house: reign.factions[0]?.name ?? 'The court' },
+    'You are <player>, <lord> of <house>. You move the white pieces. Your king, <king>, is the officer on the king’s square. <house> keeps eight officers of the <court>, and the pawnship waits beneath them. <banner>',
+    {
+      player: playerLabel(reign),
+      house: reign.factions[0]?.name ?? 'The court',
+      king: labelOf(people.find((person) => person.office === 'king') ?? people[0]!),
+    },
   )
   composeBattle(reign)
   return reign
@@ -1144,7 +1150,9 @@ export function dossier(reign: Reign, personId: string): string {
   const home = traditionById(reign.tradition)
   const war = traditionById(reign.attacker.conflict)
   const hand = personById(reign, reign.handId)
+  const house = reign.factions[0]?.name ?? 'the court'
   const lines = [
+    `The player is ${playerLabel(reign)}, ${home.lord} of ${house}. The player moves the white pieces.`,
     `${labelOf(person)} is ${officeTitle(person.office)}.`,
     person.id === reign.handId
       ? 'They are the Hand. Orders the sovereign speaks to them are already in the chronicle if the chronicle accepted them.'
@@ -1176,6 +1184,12 @@ export function dossier(reign: Reign, personId: string): string {
   lines.push('Chronicle:')
   lines.push(...recent)
   return lines.join('\n')
+}
+
+export function renamePlayer(reign: Reign, firstName: string) {
+  const trimmed = firstName.trim().slice(0, 40)
+  if (!trimmed) return
+  reign.playerName = trimmed
 }
 
 export function rename(reign: Reign, id: string, name: string) {

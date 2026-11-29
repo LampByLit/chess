@@ -16,11 +16,12 @@ import {
   playUci,
   playWhite,
   promote,
+  renamePlayer,
   swearOath,
 } from './reign'
 import { endangeringMove, suggest } from './suggest'
 import { traditionById } from './traditions'
-import { START_FEN } from './types'
+import { START_FEN, playerLabel } from './types'
 import { countWords, trimWords } from './words'
 
 describe('chronicle templates', () => {
@@ -40,6 +41,16 @@ describe('court', () => {
     expect(reign.attacker.elo).toBe(2500)
     expect(reign.events.some((event) => event.name === 'WarDeclared' && event.text.includes('2500'))).toBe(true)
     expect(reign.people.every((person) => person.fromPawnship === false)).toBe(true)
+    expect(reign.playerName.length).toBeGreaterThan(0)
+    const opened = reign.events.find((event) => event.name === 'ReignOpened')
+    expect(opened?.text).toContain(reign.playerName)
+    expect(opened?.text).toContain('white pieces')
+    expect(opened?.text).toContain('Your king')
+    renamePlayer(reign, 'Ada')
+    expect(reign.playerName).toBe('Ada')
+    expect(playerLabel(reign)).toBe('Ada')
+    renamePlayer(reign, '   ')
+    expect(reign.playerName).toBe('Ada')
   })
 
   it('climbs to 3000 by the eighth battle', () => {

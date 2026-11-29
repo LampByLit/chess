@@ -118,6 +118,7 @@ export interface Reign {
   nextId: number
   attacker: Attacker
   enemyName: string
+  playerName: string
   tradition: string
   lastConflict: string
   handId: string
@@ -169,4 +170,9 @@ export function officeTitle(office: Office): string {
 
 export function labelOf(person: { called: string; name: string }): string {
   return person.called.trim() || person.name
+}
+
+export function playerLabel(reign: { playerName?: string }): string {
+  const name = reign.playerName?.trim() ?? ''
+  return name || 'The sovereign'
 }

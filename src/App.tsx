@@ -22,13 +22,14 @@ import {
   raiseMonument,
   reckoningEvents,
   rename,
+  renamePlayer,
   swearOath,
 } from './sim/reign'
 import { clearReign, loadReign, saveReign } from './sim/save'
 import { moodLevel } from './sim/mood'
 import { traditionById } from './sim/traditions'
 import type { Reign } from './sim/types'
-import { OFFICES, labelOf, officeTitle } from './sim/types'
+import { OFFICES, labelOf, officeTitle, playerLabel } from './sim/types'
 import { Board } from './ui/Board'
 import { Portrait } from './ui/Portrait'
 
@@ -259,17 +260,34 @@ export default function App() {
         <div>
           <p className="eyebrow">
             <img src="/chess-board.png" alt="" width="28" height="28" />
-            Court Chess Reign
+            You · White
           </p>
-          <h1>
-            Battle {reign.battle} · {attackerElo(reign.battle)} Elo
-          </h1>
+          <h1>{playerLabel(reign)}</h1>
           <p className="lede">
-            {home.title}, told this war as {war.title}. {reign.attacker.name || 'An enemy'} comes for {reign.attacker.stake}{' '}
-            because {reign.attacker.reason}.
+            {home.lord} of {reign.factions[0]?.name ?? 'the court'}. You move the white pieces. Your king,{' '}
+            {labelOf(reign.people.find((person) => person.office === 'king') ?? reign.people[0]!)}, is the officer on the
+            king’s square.             {reign.attacker.name || 'An enemy'} plays Black, at {attackerElo(reign.battle)} Elo, for{' '}
+            {reign.attacker.stake}. This war is told as {war.title}.
           </p>
+          <label className="player-name">
+            First name
+            <input
+              key={`${reign.seed}:${reign.playerName}`}
+              defaultValue={reign.playerName}
+              maxLength={40}
+              onBlur={(event) => {
+                const next = event.target.value.trim()
+                if (!next) {
+                  event.target.value = reign.playerName
+                  return
+                }
+                update((current) => renamePlayer(current, next))
+              }}
+            />
+          </label>
         </div>
         <div className="meters">
+          <span>Battle {reign.battle}</span>
           <span>Standing {reign.standing}</span>
           <span>Morale {reign.morale}</span>
           <span>Resignations {reign.resignationsLeft}</span>
@@ -290,7 +308,12 @@ export default function App() {
       <div className="layout">
         <section className="stage">
           {reign.phase === 'play' || reign.phase === 'reckoning' || reign.phase === 'negotiate' || reign.phase === 'settled' ? (
-            <Board fen={reign.fen} selected={selected} marks={marks} disabled={busy || reign.phase !== 'play'} onSquare={onSquare} />
+            <>
+              <p className="side">
+                {playerLabel(reign)} plays White. {reign.attacker.name || 'The enemy'} plays Black.
+              </p>
+              <Board fen={reign.fen} selected={selected} marks={marks} disabled={busy || reign.phase !== 'play'} onSquare={onSquare} />
+            </>
           ) : null}
           {reign.phase === 'play' ? (
             <Chronicle
@@ -398,6 +421,7 @@ export default function App() {
                     {officeTitle(person.office)} · {person.elo} · {person.lives} lives · {moodLevel(person, reign)}
                     {person.fromPawnship ? ' · from pawnship' : ''}
                     {person.exiled ? ' · exiled' : ''}
+                    {person.office === 'king' ? ' · your king' : ''}
                     {person.id === reign.handId ? ' · the Hand' : ''}
                   </p>
                   {suggestion ? (
