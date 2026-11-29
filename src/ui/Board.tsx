@@ -467,10 +467,17 @@ export function Board({
       if (!square) square = squareAt(hit.point.x, hit.point.z)
       if (square) view.current.onSquare(square)
     }
+    const onWheel = (event: WheelEvent) => {
+      if (!event.shiftKey || event.deltaY === 0) return
+      event.preventDefault()
+      const step = Math.sign(event.deltaY) * 0.12
+      setRadius((value) => Math.min(2.1, Math.max(0.9, Math.round((value + step) * 100) / 100)))
+    }
 
     canvas.addEventListener('pointerdown', onDown)
     canvas.addEventListener('pointermove', onMove)
     canvas.addEventListener('pointerup', onUp)
+    canvas.addEventListener('wheel', onWheel, { passive: false })
     observer.observe(canvas)
     resize()
     placeCamera()
@@ -507,6 +514,7 @@ export function Board({
       canvas.removeEventListener('pointerdown', onDown)
       canvas.removeEventListener('pointermove', onMove)
       canvas.removeEventListener('pointerup', onUp)
+      canvas.removeEventListener('wheel', onWheel)
       renderer.dispose()
     }
   }, [])
