@@ -19,6 +19,8 @@ import {
   playWhite,
   chooseCouncil,
   councilOptions,
+  counselOf,
+  courtTitle,
   promote,
   renamePlayer,
   swearOath,
@@ -304,6 +306,51 @@ describe('chronicle voices', () => {
     expect(war?.text).toContain(String(reign.attacker.elo))
     expect(reign.tradition.length).toBeGreaterThan(0)
     expect(reign.attacker.conflict.length).toBeGreaterThan(0)
+  })
+})
+
+describe('standing and titles', () => {
+  it('spreads elo and grows it after every battle', () => {
+    const elos = [2, 5, 8, 11].flatMap((seed) => createReign(seed).people.map((person) => person.elo))
+    expect(Math.max(...elos) - Math.min(...elos)).toBeGreaterThan(400)
+    const reign = createReign(4)
+    reign.phase = 'play'
+    const before = reign.people.map((person) => person.elo)
+    expect(finishBattle(reign, 'win')).toBe(true)
+    reign.people.forEach((person, index) => {
+      if (person.alive) expect(person.elo).toBeGreaterThan(before[index] ?? 0)
+    })
+  })
+
+  it('trains a named heir once, and lifts their elo', () => {
+    const reign = createReign(8)
+    const heir = reign.pawns[0]
+    expect(heir).toBeTruthy()
+    if (!heir) return
+    heir.heir = true
+    const before = heir.elo
+    expect(councilOptions(reign).some((option) => option.id === 'train')).toBe(true)
+    expect(chooseCouncil(reign, 'train')).toBe(true)
+    expect(heir.elo).toBe(before + 240)
+    expect(chooseCouncil(reign, 'notice')).toBe(false)
+    expect(reign.events.some((event) => event.name === 'PlayerTrain' && event.highlight)).toBe(true)
+  })
+
+  it('makes the title grander after a victory', () => {
+    const reign = createReign(3)
+    reign.playerName = 'Ada'
+    const opening = courtTitle(reign)
+    expect(opening).toContain('Ada')
+    reign.events.push({ id: 900, name: 'BattleWon', battle: 1, scene: 'reckoning', text: 'won' })
+    expect(courtTitle(reign)).not.toBe(opening)
+  })
+
+  it('lets an officer read the engine without a language model', () => {
+    const reign = createReign(3)
+    reign.phase = 'play'
+    reign.lastLines = [{ move: 'e2e4', cp: 180, pv: ['e2e4'] }]
+    expect(counselOf(reign)).toContain('says')
+    expect(counselOf(reign).length).toBeGreaterThan(8)
   })
 })
 

@@ -17,6 +17,7 @@ export function loadReign(): Reign | null {
     if (!Array.isArray(parsed.spentHints)) parsed.spentHints = []
     if (typeof parsed.shownHintId !== 'string') parsed.shownHintId = ''
     if (typeof parsed.councilAct !== 'string') parsed.councilAct = ''
+    if (typeof parsed.accent !== 'number') parsed.accent = Math.abs(parsed.seed ?? 1) % 360
     return parsed as Reign
   } catch {
     return null

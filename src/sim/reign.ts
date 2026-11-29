@@ -30,6 +30,28 @@ const FILES = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h']
 const BIASES: Bias[] = ['hawk', 'steward', 'duelist', 'zealot']
 const BADGES = ['bar', 'chevron', 'pale', 'cross'] as const
 const INFLUENCE: Record<Piece, number> = { k: 48, q: 52, r: 44, b: 40, n: 36, p: 20 }
+const ELO_CENTER: Record<Piece, number> = { k: 2320, q: 2400, r: 2260, b: 2180, n: 2120, p: 1860 }
+
+function clampElo(value: number) {
+  return Math.max(1200, Math.min(2900, value))
+}
+
+function widenElos(people: { elo: number }[]) {
+  if (people.length < 2) return
+  const sorted = [...people].sort((a, b) => a.elo - b.elo)
+  const low = sorted[0]
+  const high = sorted[sorted.length - 1]
+  if (!low || !high || high.elo - low.elo >= 500) return
+  low.elo = clampElo(low.elo - 420)
+  high.elo = clampElo(high.elo + 280)
+}
+
+function variedElo(rng: ReturnType<typeof createRng>, center: number): number {
+  const roll = rng.next()
+  if (roll < 0.16) return clampElo(center + 180 + rng.int(320))
+  if (roll < 0.34) return clampElo(center - 380 - rng.int(280))
+  return clampElo(center - 110 + rng.int(220))
+}
 
 export function attackerElo(battle: number): number {
   const table = [2500, 2560, 2640, 2720, 2800, 2880, 2960, 3080]
@@ -108,8 +130,6 @@ export function createReign(seed: number): Reign {
     badge: BADGES[index % BADGES.length] ?? 'bar',
   }))
   const people: Person[] = OFFICES.map((office, index) => {
-    const atk = attackerElo(1)
-    const spread = office.piece === 'q' ? rng.int(80) : 40 + rng.int(140)
     return {
       id: `major-${index + 1}`,
       name: inventName(rng, used),
@@ -118,7 +138,7 @@ export function createReign(seed: number): Reign {
       piece: office.piece,
       home: office.home,
       lives: 2,
-      elo: atk - spread,
+      elo: variedElo(rng, ELO_CENTER[office.piece] ?? 2200),
       bias: BIASES[index % BIASES.length] ?? 'steward',
       factionId: factions[index % 2]?.id ?? 'house-0',
       influence: (INFLUENCE[office.piece] ?? 40) + rng.int(6),
@@ -137,6 +157,7 @@ export function createReign(seed: number): Reign {
       periods: [{ name: 'of the first court', role: BIASES[index % BIASES.length] ?? 'steward' }],
     }
   })
+  widenElos(people)
   const pawns: Pawn[] = FILES.map((file, index) => ({
     id: `pawn-${file}-1`,
     name: inventName(rng, used),
@@ -149,13 +170,14 @@ export function createReign(seed: number): Reign {
     distinguished: [],
     bias: BIASES[index % BIASES.length] ?? 'hawk',
     factionId: factions[index % 2]?.id ?? 'house-0',
-    elo: attackerElo(1) - 220 - rng.int(40),
+    elo: variedElo(rng, ELO_CENTER.p),
     heir: false,
   }))
   const reign: Reign = {
     version: 1,
     seed,
     rng: rng.state,
+    accent: 0,
     battle: 1,
     resignationsLeft: MAX_RESIGNATIONS,
     standing: 40,
@@ -428,6 +450,7 @@ function composeBattle(reign: Reign) {
   reign.pendingPromotion = false
   reign.lastResult = ''
   reign.councilAct = ''
+  reign.accent = Math.abs(reign.seed * 47 + reign.battle * 113) % 360
   reign.phase = 'council'
   for (const person of reign.people) {
     person.ignoredStreak = Math.max(0, person.ignoredStreak - 1)
@@ -526,6 +549,14 @@ export function councilOptions(reign: Reign): { id: CouncilChoice; label: string
       detail: `${labelOf(heir)} of the ${heir.file} file is marked to rise, and a waiting officer is cut off.`,
     })
   }
+  const named = reign.pawns.find((pawn) => pawn.heir)
+  if (named) {
+    options.push({
+      id: 'train',
+      label: `Train ${labelOf(named)}`,
+      detail: `${labelOf(named)} studies before the battle. Their Elo rises sharply.`,
+    })
+  }
   return options
 }
 
@@ -588,12 +619,86 @@ export function chooseCouncil(reign: Reign, choice: CouncilChoice): boolean {
       'You name <name> heir from the pawnship of the <file> file. <other> is cut off.',
       { name: labelOf(pawn), file: pawn.file, other: waiting ? labelOf(waiting) : 'A waiting officer' },
     )
+  } else if (choice === 'train') {
+    const pawn = reign.pawns.find((entry) => entry.heir)
+    if (!pawn) return false
+    pawn.elo += 240
+    const note = `trained before battle ${reign.battle}`
+    if (!pawn.distinguished.includes(note)) pawn.distinguished.push(note)
+    say(reign, 'PlayerTrain', 'council', 'You train <name>, heir of the <file> file. Their Elo rises sharply before the battle.', {
+      name: labelOf(pawn),
+      file: pawn.file,
+    })
   } else {
     return false
   }
   highlightLast(reign)
   reign.councilAct = choice
   return true
+}
+
+function growElos(reign: Reign, kind: BattleEnd) {
+  const gain = kind === 'win' ? 16 : kind === 'draw' ? 9 : 5
+  for (const person of reign.people) if (person.alive) person.elo += gain
+  for (const pawn of reign.pawns) pawn.elo += gain
+}
+
+const GRAND_TITLES = [
+  '<player>, great <lord> of <house>',
+  '<player>, <lord> victorious over <attacker>',
+  'the <lord> of <house> who has kept <wins> fields',
+]
+const RISING_TITLES = ['<player>, rising <lord> of the <court>', '<player>, <lord> of <house>, twice proved']
+const KEPT_TITLES = ['<player>, <lord> of <house>, once victorious']
+const OPENING_TITLES = ['<player>, new <lord> of <house>', '<player>, <lord> of the <court>']
+const DIM_TITLES = ['<player>, diminished <lord> of <house>', '<player>, a <lord> who yielded to <attacker>']
+const BROKEN_TITLES = ['<player>, the broken <lord> of <house>', '<player>, <lord> without the <court>']
+
+/** A title drawn from the same chronicle templates as the rest of the reign. */
+export function courtTitle(reign: Reign): string {
+  const voice = traditionById(reign.tradition)
+  const wins = reign.events.filter((event) => event.name === 'BattleWon').length
+  const defeats = reign.events.filter((event) => event.name === 'Resignation' || event.name === 'Checkmate').length
+  const net = wins - defeats
+  const band =
+    net >= 4 ? GRAND_TITLES : net >= 2 ? RISING_TITLES : net >= 1 ? KEPT_TITLES : net <= -3 ? BROKEN_TITLES : net <= -1 ? DIM_TITLES : OPENING_TITLES
+  const ctx = {
+    ...lexicon(voice),
+    house: reign.factions[0]?.name ?? voice.court,
+    player: playerLabel(reign),
+    attacker: reign.attacker.name || 'the enemy',
+    wins: String(wins),
+    defeats: String(defeats),
+  }
+  const rng = createRng(((reign.seed + wins * 997 + defeats * 131) >>> 0) || 1)
+  let text = renderTemplate(rng.pick(band), ctx, () => rng.next())
+  if (reign.oath) text += renderTemplate(', bound by <oathword>', ctx, () => rng.next())
+  if (reign.overmightyId && net < 2) text += renderTemplate(', pressed in the <council>', ctx, () => rng.next())
+  return text
+}
+
+/** One officer reads the engine evaluation. No language model. */
+export function counselOf(reign: Reign): string {
+  if (reign.phase !== 'play') return ''
+  const best = reign.lastLines.find((line) => line.move.length >= 4)
+  if (!best) return ''
+  const speakers = living(reign).filter((person) => person.id !== reign.sentAbroadId)
+  const speaker = [...speakers].sort((a, b) => b.elo - a.elo)[0]
+  if (!speaker) return ''
+  const voice = traditionById(reign.tradition)
+  const band =
+    best.cp >= 120
+      ? '<name> says the <court> has the better of the field.'
+      : best.cp <= -120
+        ? '<name> says <attacker> has the better of the field.'
+        : '<name> says the field is even enough to be dangerous.'
+  const ctx = {
+    ...lexicon(voice),
+    name: labelOf(speaker),
+    attacker: reign.attacker.name || 'the enemy',
+  }
+  const rng = createRng(((reign.seed + reign.battle * 17 + Math.abs(best.cp)) >>> 0) || 1)
+  return renderTemplate(band, ctx, () => rng.next())
 }
 
 export function beginPlay(reign: Reign) {
@@ -760,6 +865,7 @@ export function finishBattle(reign: Reign, kind: BattleEnd): boolean {
     }
   }
   spendCaptures(reign)
+  growElos(reign, kind)
   if (kind === 'checkmate') {
     reign.phase = 'ended'
     reign.endReason = 'Checkmate. The sovereign is dead and the reign is over.'

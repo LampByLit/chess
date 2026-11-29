@@ -82,7 +82,7 @@ export interface ChronicleEvent {
   highlight?: boolean
 }
 
-export type CouncilChoice = 'swear' | 'favor' | 'snub' | 'abroad' | 'notice' | 'heir'
+export type CouncilChoice = 'swear' | 'favor' | 'snub' | 'abroad' | 'notice' | 'heir' | 'train'
 
 export interface Attacker {
   name: string
@@ -110,6 +110,7 @@ export interface Reign {
   version: 1
   seed: number
   rng: number
+  accent: number
   battle: number
   resignationsLeft: number
   standing: number

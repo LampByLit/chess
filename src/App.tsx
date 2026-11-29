@@ -26,13 +26,16 @@ import {
   renamePlayer,
   chooseCouncil,
   councilOptions,
+  counselOf,
+  courtTitle,
 } from './sim/reign'
 import { clearReign, loadReign, saveReign } from './sim/save'
 import { moodLevel } from './sim/mood'
 import { traditionById } from './sim/traditions'
 import type { Reign } from './sim/types'
-import { OFFICES, labelOf, officeTitle, playerLabel } from './sim/types'
+import { OFFICES, labelOf, officeTitle } from './sim/types'
 import { Board } from './ui/Board'
+import { FlatBoard } from './ui/FlatBoard'
 import { Portrait } from './ui/Portrait'
 
 type ChatLine = { role: 'user' | 'assistant' | 'chronicle'; content: string }
@@ -58,6 +61,7 @@ export default function App() {
   const [words, setWords] = useState(0)
   const [closed, setClosed] = useState(false)
   const [sortBy, setSortBy] = useState<CourtSort>('rank')
+  const [view, setView] = useState<'flat' | 'solid'>('flat')
 
   useEffect(() => {
     reignRef.current = reign
@@ -326,18 +330,25 @@ export default function App() {
   const shownHint = reign.shownHintId ? (reign.hints[reign.shownHintId] ?? '') : ''
   const marks = shownHint.length >= 4 ? [shownHint.slice(0, 2), shownHint.slice(2, 4)] : []
 
+  const hue = reign.accent
   return (
-    <div className="shell">
+    <div
+      className="shell"
+      style={{
+        ['--accent' as string]: `hsl(${hue} 88% 46%)`,
+        ['--accent-ink' as string]: `hsl(${hue} 75% 26%)`,
+        ['--accent-wash' as string]: `hsl(${hue} 90% 93%)`,
+      }}
+    >
       <header className="top">
         <div>
           <p className="eyebrow">
             <img src="/chess-board.png" alt="" width="28" height="28" />
-            You · White
+            {home.title}
           </p>
-          <h1>{playerLabel(reign)}</h1>
+          <h1>{courtTitle(reign)}</h1>
           <p className="lede">
-            {home.lord} of {reign.factions[0]?.name ?? 'the court'}. You play White. {king ? labelOf(king) : 'The king'}{' '}
-            is your king. {reign.attacker.name || 'An enemy'} plays Black.
+            You play White. {king ? labelOf(king) : 'The king'} is your king. {reign.attacker.name || 'An enemy'} plays Black.
           </p>
           <label className="player-name">
             First name
@@ -424,10 +435,7 @@ export default function App() {
             {reign.phase === 'play' ? (
               <>
                 <h2>Your move</h2>
-                <p className="hint">
-                  Consult an officer and their one move appears. Confirm plays it. Cancel hides it, and playing that
-                  move anyway still counts as their suggestion. Discourse is offered every second battle.
-                </p>
+                {counselOf(reign) ? <p className="hint">{counselOf(reign)}</p> : null}
                 <div className="actions">
                   {reign.discourseHeld ? (
                     <button
@@ -516,7 +524,16 @@ export default function App() {
             ) : null}
           </section>
           {reign.phase === 'play' || reign.phase === 'reckoning' || reign.phase === 'negotiate' || reign.phase === 'settled' ? (
-            <Board fen={reign.fen} selected={selected} marks={marks} disabled={busy || reign.phase !== 'play'} onSquare={onSquare} />
+            <div className="board-slot">
+              <button type="button" className="board-mode" onClick={() => setView((current) => (current === 'flat' ? 'solid' : 'flat'))}>
+                {view === 'flat' ? '3D' : 'Basic'}
+              </button>
+              {view === 'flat' ? (
+                <FlatBoard fen={reign.fen} selected={selected} marks={marks} disabled={busy || reign.phase !== 'play'} onSquare={onSquare} />
+              ) : (
+                <Board fen={reign.fen} selected={selected} marks={marks} disabled={busy || reign.phase !== 'play'} onSquare={onSquare} />
+              )}
+            </div>
           ) : null}
           {reign.phase === 'play' ? (
             <Chronicle
