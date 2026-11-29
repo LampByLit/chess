@@ -21,37 +21,16 @@ const SKIN: NonNullable<Options['skinColor']> = [
   'd4a574',
 ]
 
-function hueHex(hue: number): string {
-  const h = ((hue % 360) + 360) % 360
-  const s = 0.28
-  const l = 0.22
-  const a = s * Math.min(l, 1 - l)
-  const channel = (n: number) => {
-    const k = (n + h / 30) % 12
-    const value = l - a * Math.max(Math.min(k - 3, 9 - k, 1), -1)
-    return Math.round(255 * value)
-      .toString(16)
-      .padStart(2, '0')
-  }
-  return `${channel(0)}${channel(8)}${channel(4)}`
-}
-
-function faceHue(seed: string, house: number): number {
-  let mix = house
-  for (let i = 0; i < seed.length; i += 1) mix = (mix * 33 + seed.charCodeAt(i)) % 360
-  return mix
-}
-
 /** A face drawn from this reign and this person. The same record always draws the same face. */
 export function avatarSvg(spec: AvatarSpec): string {
   const seed = `${spec.reignSeed}:${spec.id}:${spec.name}`
   const mood = spec.mood === 'happy' ? WARM_MOUTH : spec.mood === 'angry' || spec.mood === 'furious' ? HARD_MOUTH : undefined
   return createAvatar(style, {
     seed,
-    size: 128,
-    radius: 12,
+    size: 160,
+    radius: 0,
     randomizeIds: false,
-    backgroundColor: [hueHex(faceHue(seed, spec.hue))],
+    backgroundColor: ['transparent'],
     backgroundType: ['solid'],
     skinColor: SKIN,
     hairProbability: 100,
