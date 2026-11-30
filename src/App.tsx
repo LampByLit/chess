@@ -1,6 +1,6 @@
 import { Chess, type Square } from 'chess.js'
 import { useEffect, useRef, useState } from 'react'
-import { analyze, ApiError, enemyReply, speak } from './api'
+import { analyze, ApiError, enemyReply } from './api'
 import {
   absorbLines,
   advance,
@@ -8,16 +8,14 @@ import {
   beginPlay,
   bondAvailable,
   canResign,
-  commandFromSpeech,
   consult,
   councilEvents,
   dismissHint,
   createReign,
-  dossier,
   effectiveElo,
   finishBattle,
+  nameHand,
   negotiate,
-  openDiscourse,
   playUci,
   playWhite,
   promote,
@@ -38,7 +36,6 @@ import { Board } from './ui/Board'
 import { FlatBoard } from './ui/FlatBoard'
 import { Portrait } from './ui/Portrait'
 
-type ChatLine = { role: 'user' | 'assistant' | 'chronicle'; content: string }
 type CourtSort = 'rank' | 'elo' | 'influence' | 'lives' | 'mood' | 'name'
 
 const MOOD_ORDER = ['furious', 'angry', 'upset', 'neutral', 'happy']
@@ -56,10 +53,6 @@ export default function App() {
   const [engine, setEngine] = useState('checking')
   const [selected, setSelected] = useState('')
   const [pendingFen, setPendingFen] = useState('')
-  const [draft, setDraft] = useState('')
-  const [chat, setChat] = useState<ChatLine[]>([])
-  const [words, setWords] = useState(0)
-  const [closed, setClosed] = useState(false)
   const [sortBy, setSortBy] = useState<CourtSort>('rank')
   const [view, setView] = useState<'flat' | 'solid'>('flat')
 
@@ -120,17 +113,16 @@ export default function App() {
 
   function startNew() {
     clearReign()
-    setChat([])
-    setWords(0)
-    setClosed(false)
     setSelected('')
     setError('')
     commit(freshReign())
   }
 
   async function openBattle() {
-    const next = update((current) => beginPlay(current))
-    if (!next) return
+    const next = update((current) => {
+      beginPlay(current)
+    })
+    if (!next || next.phase !== 'play') return
     setBusy(true)
     setError('')
     try {
@@ -209,47 +201,6 @@ export default function App() {
     if (next && next.phase === 'play' && next.fen !== before) void askEnemy(next)
   }
 
-  async function sendSpeech() {
-    const speech = draft.trim()
-    const current = reignRef.current
-    if (!speech || !current?.handId) return
-    setDraft('')
-    let actLine = ''
-    update((game) => {
-      actLine = commandFromSpeech(game, speech).text
-    })
-    const spoken = chat.filter(
-      (line): line is { role: 'user' | 'assistant'; content: string } => line.role === 'user' || line.role === 'assistant',
-    )
-    const history = [...spoken, { role: 'user' as const, content: speech }]
-    const nextChat: ChatLine[] = [...chat, { role: 'user', content: speech }]
-    if (actLine) nextChat.push({ role: 'chronicle', content: actLine })
-    setChat(nextChat)
-    if (closed || history.length > 8 || words >= 512) return
-    const latest = reignRef.current
-    const hand = latest?.people.find((person) => person.id === latest.handId)
-    if (!latest || !hand) return
-    setBusy(true)
-    try {
-      const result = await speak({
-        dossier: dossier(latest, hand.id),
-        person: labelOf(hand),
-        messages: history.slice(0, 8),
-        wordsUsed: words,
-        actLine,
-      })
-      setWords(result.words)
-      setClosed(result.closed)
-      if (result.reply) {
-        setChat((lines) => [...lines, { role: 'assistant', content: result.reply }])
-      }
-    } catch (caught) {
-      setError(caught instanceof Error ? caught.message : 'The Hand did not speak.')
-    } finally {
-      setBusy(false)
-    }
-  }
-
   if (!reign) {
     return (
       <main className="gate">
@@ -267,8 +218,10 @@ export default function App() {
 
   const home = traditionById(reign.tradition)
   const war = traditionById(reign.attacker.conflict || reign.tradition)
-  const hand = reign.people.find((person) => person.id === reign.handId)
   const acts = councilOptions(reign)
+  const handCandidates = reign.people.filter(
+    (person) => person.alive && !person.exiled && person.office !== 'king' && person.id !== reign.sentAbroadId,
+  )
   const king = reign.people.find((person) => person.office === 'king') ?? reign.people[0]
   const chosenId = selected ? (reign.occupants[selected] ?? '') : ''
   const court = orderedCourt(reign, sortBy)
@@ -410,6 +363,20 @@ export default function App() {
                 <p>
                   {war.title}. {reign.attacker.name || 'An enemy'} comes for {reign.attacker.stake}.
                 </p>
+                <p className="hint">Name the Hand. The battle stays closed until you do.</p>
+                <ul className="choices">
+                  {handCandidates.map((person) => (
+                    <li key={person.id}>
+                      <button
+                        type="button"
+                        className={reign.handId === person.id ? 'primary' : 'tonal'}
+                        onClick={() => update((current) => void nameHand(current, person.id))}
+                      >
+                        {reign.handId === person.id ? `${labelOf(person)} is the Hand` : `Name ${labelOf(person)} the Hand`}
+                      </button>
+                    </li>
+                  ))}
+                </ul>
                 <p className="hint">Choose one act. It is marked in the chronicle, and the others wait until the next battle.</p>
                 {reign.councilAct ? (
                   <p className="hint">That is your act for this battle.</p>
@@ -426,7 +393,12 @@ export default function App() {
                   </ul>
                 )}
                 <div className="actions">
-                  <button type="button" className="primary" disabled={busy} onClick={() => void openBattle()}>
+                  <button
+                    type="button"
+                    className="primary"
+                    disabled={busy || !handCandidates.some((person) => person.id === reign.handId)}
+                    onClick={() => void openBattle()}
+                  >
                     Open the battle
                   </button>
                 </div>
@@ -437,21 +409,6 @@ export default function App() {
                 <h2>Your move</h2>
                 {counselOf(reign) ? <p className="hint">{counselOf(reign)}</p> : null}
                 <div className="actions">
-                  {reign.discourseHeld ? (
-                    <button
-                      type="button"
-                      className="tonal"
-                      onClick={() => {
-                        setChat([])
-                        setWords(0)
-                        setClosed(false)
-                        setDraft('')
-                        update((current) => void openDiscourse(current))
-                      }}
-                    >
-                      Discourse
-                    </button>
-                  ) : null}
                   <button type="button" disabled={!canResign(reign)} onClick={resign}>
                     Resign ({reign.resignationsLeft} left)
                   </button>
@@ -535,14 +492,6 @@ export default function App() {
               )}
             </div>
           ) : null}
-          {reign.phase === 'play' ? (
-            <Chronicle
-              title="Orders and the war"
-              events={reign.events.filter(
-                (event) => event.battle === reign.battle && (event.scene === 'council' || event.scene === 'discourse'),
-              )}
-            />
-          ) : null}
           {reign.phase === 'council' ? <Chronicle title="Before the battle" events={councilEvents(reign)} /> : null}
           {reign.phase === 'reckoning' || reign.phase === 'settled' || reign.phase === 'negotiate' ? (
             <Chronicle title="After the battle" events={reckoningEvents(reign)} />
@@ -550,20 +499,6 @@ export default function App() {
           {reign.phase === 'ended' ? <Chronicle title="The reign" events={reign.events} /> : null}
           {reign.phase === 'reckoning' && reign.pendingPromotion ? (
             <Promotion reign={reign} onChoose={(id) => update((current) => void promote(current, id))} />
-          ) : null}
-          {hand && reign.phase === 'play' ? (
-            <Discourse
-              name={labelOf(hand)}
-              left={reign.commandsLeft}
-              draft={draft}
-              chat={chat}
-              words={words}
-              closed={closed}
-              busy={busy}
-              onDraft={setDraft}
-              onSend={() => void sendSpeech()}
-              onInsert={(phrase) => setDraft((value) => (value ? `${value} ${phrase}` : phrase))}
-            />
           ) : null}
         </section>
 
@@ -637,53 +572,3 @@ function Promotion({ reign, onChoose }: { reign: Reign; onChoose: (id: string) =
   )
 }
 
-function Discourse({
-  name,
-  left,
-  draft,
-  chat,
-  words,
-  closed,
-  busy,
-  onDraft,
-  onSend,
-  onInsert,
-}: {
-  name: string
-  left: number
-  draft: string
-  chat: ChatLine[]
-  words: number
-  closed: boolean
-  busy: boolean
-  onDraft: (value: string) => void
-  onSend: () => void
-  onInsert: (phrase: string) => void
-}) {
-  const orders = ['swear the feud', 'break the oath', 'private counsel', 'exile ', 'recall ', 'favor ', 'notice the a file', 'name heir ']
-  return (
-    <section className="discourse">
-      <h2>{name}, the Hand</h2>
-      <p>
-        {left} orders left. Words {words}/512. An order in this talk changes the court. Chess, lives, and the battle do not
-        move because the Hand speaks.
-      </p>
-      <div className="actions">
-        {orders.map((phrase) => (
-          <button key={phrase} type="button" onClick={() => onInsert(phrase)}>
-            {phrase}
-          </button>
-        ))}
-      </div>
-      {chat.map((line, index) => (
-        <p key={`${line.role}-${index}`} className={line.role}>
-          {line.content}
-        </p>
-      ))}
-      <textarea value={draft} onChange={(event) => onDraft(event.target.value)} rows={3} disabled={busy} />
-      <button type="button" disabled={busy || draft.trim().length === 0} onClick={onSend}>
-        {closed ? 'Send the order' : 'Speak'}
-      </button>
-    </section>
-  )
-}

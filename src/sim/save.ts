@@ -18,6 +18,10 @@ export function loadReign(): Reign | null {
     if (!parsed.consultUses || typeof parsed.consultUses !== 'object') parsed.consultUses = {}
     if (typeof parsed.shownHintId !== 'string') parsed.shownHintId = ''
     if (typeof parsed.councilAct !== 'string') parsed.councilAct = ''
+    if (typeof parsed.handNamed !== 'boolean') {
+      parsed.handNamed = parsed.phase !== 'council' && typeof parsed.handId === 'string' && parsed.handId !== ''
+      if (parsed.phase === 'council') parsed.handId = ''
+    }
     if (typeof parsed.accent !== 'number') parsed.accent = Math.abs(parsed.seed ?? 1) % 360
     return parsed as Reign
   } catch {

@@ -126,6 +126,7 @@ export interface Reign {
   tradition: string
   lastConflict: string
   handId: string
+  handNamed: boolean
   commandsLeft: number
   feud: { a: string; b: string } | null
   oath: { a: string; b: string } | null

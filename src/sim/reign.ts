@@ -193,6 +193,7 @@ export function createReign(seed: number): Reign {
     tradition: tradition.id,
     lastConflict: '',
     handId: '',
+    handNamed: false,
     commandsLeft: 0,
     feud: null,
     oath: null,
@@ -452,6 +453,9 @@ function composeBattle(reign: Reign) {
   reign.pendingPromotion = false
   reign.lastResult = ''
   reign.councilAct = ''
+  reign.handId = ''
+  reign.handNamed = false
+  reign.discourseHeld = false
   reign.accent = Math.abs(reign.seed * 47 + reign.battle * 113) % 360
   reign.phase = 'council'
   for (const person of reign.people) {
@@ -703,11 +707,33 @@ export function counselOf(reign: Reign): string {
   return renderTemplate(band, ctx, () => rng.next())
 }
 
-export function beginPlay(reign: Reign) {
-  if (reign.phase !== 'council') return
+function handEligible(reign: Reign, person: Person | undefined): person is Person {
+  return !!person && person.alive && !person.exiled && person.office !== 'king' && person.id !== reign.sentAbroadId
+}
+
+/** Name the Hand before the battle. A new battle clears the previous choice. */
+export function nameHand(reign: Reign, personId: string): boolean {
+  if (reign.phase !== 'council') return false
+  const person = personById(reign, personId)
+  if (!handEligible(reign, person)) return false
+  reign.handId = person.id
+  reign.handNamed = true
+  reign.events = reign.events.filter((event) => !(event.battle === reign.battle && event.name === 'HandNamed'))
+  say(reign, 'HandNamed', 'council', 'You name <name> the Hand. They may be consulted ten times in the battle.', {
+    name: labelOf(person),
+  })
+  highlightLast(reign)
+  return true
+}
+
+export function beginPlay(reign: Reign): boolean {
+  if (reign.phase !== 'council' || !reign.handNamed) return false
+  const hand = personById(reign, reign.handId)
+  if (!handEligible(reign, hand)) return false
   reign.phase = 'play'
-  reign.discourseHeld = reign.battle % 2 === 0
+  reign.discourseHeld = false
   reign.discourseMoves = 0
+  return true
 }
 
 function choosePawn(reign: Reign): Pawn | undefined {
@@ -1202,25 +1228,6 @@ export function absorbLines(reign: Reign, lines: Reign['lastLines']) {
   reign.suggestions = suggest(reign)
 }
 
-export function openDiscourse(reign: Reign, personId = ''): boolean {
-  if (!reign.discourseHeld || reign.phase !== 'play') return false
-  const person =
-    personById(reign, personId) ?? living(reign).find((entry) => entry.office !== 'king') ?? living(reign)[0]
-  if (!person || !person.alive || person.exiled) return false
-  reign.discourseHeld = false
-  reign.discourseMoves = 0
-  reign.handId = person.id
-  reign.commandsLeft = 3
-  say(
-    reign,
-    'HandRaised',
-    'discourse',
-    '<name> is the Hand. Orders spoken in this discourse enter the chronicle. The Hand can carry three.',
-    { name: labelOf(person) },
-  )
-  return true
-}
-
 function orderVerb(speech: string): string {
   const text = speech.toLowerCase()
   if (/\b(break|forswear)\b/.test(text) && /\b(oath|peace|sworn)\b/.test(text)) return 'break-oath'
@@ -1278,7 +1285,7 @@ function payStanding(reign: Reign, cost: number): boolean {
  */
 export function commandFromSpeech(reign: Reign, speech: string): { applied: boolean; text: string } {
   const hand = personById(reign, reign.handId)
-  if (!hand || reign.phase !== 'play') return { applied: false, text: '' }
+  if (!hand || reign.phase === 'play' || reign.phase === 'ended') return { applied: false, text: '' }
   const verb = orderVerb(speech)
   if (!verb) return { applied: false, text: '' }
   if (reign.commandsLeft <= 0) {

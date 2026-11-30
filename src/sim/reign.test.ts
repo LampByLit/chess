@@ -14,8 +14,8 @@ import {
   effectiveElo,
   commandFromSpeech,
   finishBattle,
+  nameHand,
   negotiate,
-  openDiscourse,
   playWhite,
   chooseCouncil,
   councilOptions,
@@ -194,20 +194,28 @@ describe('counsel', () => {
 })
 
 describe('play', () => {
-  it('offers discourse on every second battle, not on every move', () => {
+  it('refuses to open a battle until a Hand is named, then asks again next battle', () => {
     const reign = createReign(10)
-    beginPlay(reign)
+    expect(beginPlay(reign)).toBe(false)
+    expect(reign.phase).toBe('council')
+    const king = reign.people.find((person) => person.office === 'king')
+    const queen = reign.people.find((person) => person.office === 'queen')
+    expect(king && queen).toBeTruthy()
+    if (!king || !queen) return
+    expect(nameHand(reign, king.id)).toBe(false)
+    expect(nameHand(reign, queen.id)).toBe(true)
+    expect(reign.handId).toBe(queen.id)
+    expect(reign.events.some((event) => event.name === 'HandNamed' && event.highlight)).toBe(true)
+    expect(beginPlay(reign)).toBe(true)
+    expect(reign.phase).toBe('play')
     expect(reign.discourseHeld).toBe(false)
     expect(playWhite(reign, 'e2', 'e4')).toBe('continue')
-    expect(reign.discourseHeld).toBe(false)
-    const second = createReign(10)
-    second.battle = 2
-    beginPlay(second)
-    expect(second.discourseHeld).toBe(true)
-    expect(openDiscourse(second)).toBe(true)
-    expect(second.discourseHeld).toBe(false)
-    expect(playWhite(second, 'e2', 'e4')).toBe('continue')
-    expect(second.discourseHeld).toBe(false)
+    expect(finishBattle(reign, 'draw')).toBe(true)
+    expect(advance(reign)).toBe(true)
+    expect(reign.phase).toBe('council')
+    expect(reign.handNamed).toBe(false)
+    expect(reign.handId).toBe('')
+    expect(beginPlay(reign)).toBe(false)
   })
 
   it('lets each officer offer one move, then retires that consult', () => {
@@ -266,19 +274,15 @@ describe('play', () => {
 })
 
 describe('the Hand', () => {
-  it('carries an order from speech and leaves mere talk alone', () => {
+  it('carries a political order before the battle and refuses the same order during it', () => {
     const reign = createReign(21)
-    reign.phase = 'play'
-    reign.discourseHeld = true
     const queen = reign.people.find((person) => person.office === 'queen')
     const knight = reign.people.find((person) => person.office === 'kings-knight')
     expect(queen && knight).toBeTruthy()
     if (!queen || !knight) return
-    expect(openDiscourse(reign, knight.id)).toBe(true)
-    expect(reign.handId).toBe(knight.id)
-    expect(reign.events.some((event) => event.name === 'HandRaised' && event.text.includes('Hand'))).toBe(true)
+    expect(nameHand(reign, knight.id)).toBe(true)
+    reign.commandsLeft = 3
     expect(commandFromSpeech(reign, 'the weather is dull').applied).toBe(false)
-    expect(queen.exiled).toBe(false)
     const order = commandFromSpeech(reign, `exile ${queen.name}`)
     expect(order.applied).toBe(true)
     expect(order.text.toLowerCase()).toContain('hand')
@@ -286,16 +290,22 @@ describe('the Hand', () => {
     expect(queen.lives).toBe(2)
     expect(reign.fen).toBe(START_FEN)
     expect(reign.commandsLeft).toBe(2)
+    queen.exiled = false
+    expect(beginPlay(reign)).toBe(true)
+    const during = commandFromSpeech(reign, `exile ${queen.name}`)
+    expect(during.applied).toBe(false)
+    expect(during.text).toBe('')
+    expect(queen.exiled).toBe(false)
   })
 
-  it('names an heir from the pawnship and stops after three orders', () => {
+  it('names an heir before the battle and stops after three orders', () => {
     const reign = createReign(22)
-    reign.phase = 'play'
-    reign.discourseHeld = true
     const pawn = reign.pawns[0]
-    expect(pawn).toBeTruthy()
-    if (!pawn) return
-    expect(openDiscourse(reign)).toBe(true)
+    const knight = reign.people.find((person) => person.office === 'kings-knight')
+    expect(pawn && knight).toBeTruthy()
+    if (!pawn || !knight) return
+    expect(nameHand(reign, knight.id)).toBe(true)
+    reign.commandsLeft = 3
     expect(commandFromSpeech(reign, `name ${pawn.name} heir`).applied).toBe(true)
     expect(pawn.heir).toBe(true)
     expect(reign.events.some((event) => event.text.includes('pawnship'))).toBe(true)
@@ -309,6 +319,8 @@ describe('the Hand', () => {
     expect(fourth.applied).toBe(false)
     expect(fourth.text).toContain('three')
     expect(other.loyalty).toBeGreaterThan(0)
+    expect(beginPlay(reign)).toBe(true)
+    expect(commandFromSpeech(reign, `snub ${other.name}`).applied).toBe(false)
   })
 })
 
