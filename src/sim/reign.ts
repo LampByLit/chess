@@ -198,6 +198,7 @@ export function createReign(seed: number): Reign {
     feud: null,
     oath: null,
     councilAct: '',
+    councilOffered: [],
     overmightyId: '',
     sentAbroadId: '',
     abroadCooldown: 0,
@@ -453,6 +454,7 @@ function composeBattle(reign: Reign) {
   reign.pendingPromotion = false
   reign.lastResult = ''
   reign.councilAct = ''
+  rollCouncilOffered(reign)
   reign.handId = ''
   reign.handNamed = false
   reign.discourseHeld = false
@@ -501,8 +503,52 @@ function heirCandidate(reign: Reign) {
   return [...reign.pawns].sort((a, b) => a.file.charCodeAt(0) - b.file.charCodeAt(0))[0]
 }
 
-export function councilOptions(reign: Reign): { id: CouncilChoice; label: string; detail: string }[] {
-  if (reign.phase !== 'council' || reign.councilAct) return []
+function exiledOfficer(reign: Reign): Person | undefined {
+  return reign.people.find((person) => person.alive && person.exiled)
+}
+
+const COUNCIL_POOL: CouncilChoice[] = [
+  'swear',
+  'favor',
+  'snub',
+  'abroad',
+  'notice',
+  'heir',
+  'train',
+  'break',
+  'counsel',
+  'exile',
+  'recall',
+  'muster',
+  'invest',
+  'arm',
+  'pardon',
+  'discipline',
+  'feast',
+  'tithe',
+  'sanctuary',
+  'proclaim',
+]
+
+/** Each battle draws a fresh subset from the full political pool. */
+function rollCouncilOffered(reign: Reign) {
+  const rng = createRng((Math.imul(reign.seed, 1597334677) ^ Math.imul(reign.battle, 3812015801)) >>> 0 || 1)
+  const order = [...COUNCIL_POOL]
+  for (let index = order.length - 1; index > 0; index -= 1) {
+    const swap = rng.int(index + 1)
+    const keep = order[index]!
+    order[index] = order[swap]!
+    order[swap] = keep
+  }
+  const count = 5 + rng.int(2)
+  reign.councilOffered = order.slice(0, count)
+}
+
+export function ensureCouncilOffered(reign: Reign) {
+  if (reign.phase === 'council' && reign.councilOffered.length === 0) rollCouncilOffered(reign)
+}
+
+function allCouncilCandidates(reign: Reign): { id: CouncilChoice; label: string; detail: string }[] {
   const options: { id: CouncilChoice; label: string; detail: string }[] = []
   const officers = courtOfficers(reign)
   const quiet = byInfluence(officers, 'quiet')
@@ -518,11 +564,38 @@ export function councilOptions(reign: Reign): { id: CouncilChoice; label: string
       })
     }
   }
+  if (reign.oath) {
+    options.push({
+      id: 'break',
+      label: 'Break the recorded oath',
+      detail: 'The chronicle will call it betrayal. Grievance returns to both houses.',
+    })
+  }
   if (quiet && loud && quiet.id !== loud.id) {
     options.push({
       id: 'favor',
       label: `Favor ${labelOf(quiet)}`,
       detail: `${labelOf(quiet)} gains influence. ${labelOf(loud)} resents the preference.`,
+    })
+    options.push({
+      id: 'pardon',
+      label: `Pardon ${labelOf(quiet)}`,
+      detail: `Grievance against ${labelOf(quiet)} thins across the court.`,
+    })
+    options.push({
+      id: 'sanctuary',
+      label: `Give ${labelOf(quiet)} sanctuary`,
+      detail: `${labelOf(quiet)} is shielded. Grievance written against them is struck from the council.`,
+    })
+    options.push({
+      id: 'invest',
+      label: `Invest in ${labelOf(quiet)}`,
+      detail: `${labelOf(quiet)} gains influence. Standing pays for the preference.`,
+    })
+    options.push({
+      id: 'counsel',
+      label: `Private counsel with ${labelOf(quiet)}`,
+      detail: `${labelOf(quiet)} may speak apart from the louder voice when battle opens.`,
     })
   }
   if (loud) {
@@ -531,12 +604,40 @@ export function councilOptions(reign: Reign): { id: CouncilChoice; label: string
       label: `Snub ${labelOf(loud)}`,
       detail: `${labelOf(loud)} loses influence and loyalty, and remembers the slight.`,
     })
+    options.push({
+      id: 'arm',
+      label: `Arm ${labelOf(loud)}`,
+      detail: `${labelOf(loud)} trains before the battle. Their Elo rises.`,
+    })
+    options.push({
+      id: 'discipline',
+      label: `Discipline ${labelOf(loud)}`,
+      detail:
+        reign.overmightyId === loud.id
+          ? `${labelOf(loud)} is over-mighty. Their influence is cut before the field.`
+          : `${labelOf(loud)} is reminded who holds the crown.`,
+    })
+    if (!loud.exiled) {
+      options.push({
+        id: 'exile',
+        label: `Exile ${labelOf(loud)}`,
+        detail: `${labelOf(loud)} keeps their square but loses their voice for several battles.`,
+      })
+    }
   }
-  if (!reign.sentAbroadId && loud) {
+  if (!reign.sentAbroadId && loud && !loud.exiled) {
     options.push({
       id: 'abroad',
       label: `Send ${labelOf(loud)} abroad`,
       detail: `${labelOf(loud)} gives no counsel this battle, and the next attacker is a step softer.`,
+    })
+  }
+  const recalled = exiledOfficer(reign)
+  if (recalled) {
+    options.push({
+      id: 'recall',
+      label: `Recall ${labelOf(recalled)}`,
+      detail: `${labelOf(recalled)} returns from exile. Loyalty does not.`,
     })
   }
   const pawn = noticeCandidate(reign)
@@ -555,7 +656,7 @@ export function councilOptions(reign: Reign): { id: CouncilChoice; label: string
       detail: `${labelOf(heir)} of the ${heir.file} file is marked to rise, and a waiting officer is cut off.`,
     })
   }
-  const named = reign.pawns.find((pawn) => pawn.heir)
+  const named = reign.pawns.find((entry) => entry.heir)
   if (named) {
     options.push({
       id: 'train',
@@ -563,7 +664,33 @@ export function councilOptions(reign: Reign): { id: CouncilChoice; label: string
       detail: `${labelOf(named)} studies before the battle. Their Elo rises sharply.`,
     })
   }
+  options.push({
+    id: 'muster',
+    label: 'Muster the court',
+    detail: 'Morale rises. The chronicle records a court ready for the field.',
+  })
+  options.push({
+    id: 'feast',
+    label: 'Hold a feast',
+    detail: 'Loyalty spreads through the officers. Standing pays for the table.',
+  })
+  options.push({
+    id: 'tithe',
+    label: 'Raise a war tithe',
+    detail: 'Standing rises. Morale does not love the levy.',
+  })
+  options.push({
+    id: 'proclaim',
+    label: 'Proclaim the reign',
+    detail: 'Morale and standing rise. The enemy will read it in the chronicle.',
+  })
   return options
+}
+
+export function councilOptions(reign: Reign): { id: CouncilChoice; label: string; detail: string }[] {
+  if (reign.phase !== 'council' || reign.councilAct) return []
+  const offered = new Set(reign.councilOffered)
+  return allCouncilCandidates(reign).filter((option) => offered.has(option.id))
 }
 
 export function chooseCouncil(reign: Reign, choice: CouncilChoice): boolean {
@@ -635,6 +762,76 @@ export function chooseCouncil(reign: Reign, choice: CouncilChoice): boolean {
       name: labelOf(pawn),
       file: pawn.file,
     })
+  } else if (choice === 'break') {
+    if (!reign.oath) return false
+    const a = personById(reign, reign.oath.a)
+    const b = personById(reign, reign.oath.b)
+    if (a && b) {
+      addGrievance(reign, a.id, b.id, 4)
+      addGrievance(reign, b.id, a.id, 4)
+    }
+    reign.oath = null
+    say(reign, 'OathBroken', 'council', 'You break the recorded oath. The <council> will call it betrayal.', {})
+  } else if (choice === 'counsel' && quiet && !quiet.exiled) {
+    if (!reign.privateCounsel.includes(quiet.id)) reign.privateCounsel.push(quiet.id)
+    say(reign, 'PlayerCounsel', 'council', 'You give <name> a private hearing before the battle.', { name: labelOf(quiet) })
+  } else if (choice === 'exile' && loud && !loud.exiled) {
+    loud.exiled = true
+    loud.returnBattle = reign.battle + 3
+    say(reign, 'PlayerExile', 'council', 'You exile <name> before the battle. Their voice is gone until battle <return>.', {
+      name: labelOf(loud),
+      return: String(loud.returnBattle),
+    })
+  } else if (choice === 'recall') {
+    const person = exiledOfficer(reign)
+    if (!person) return false
+    person.exiled = false
+    person.returnBattle = 0
+    person.loyalty = Math.max(0, person.loyalty - 4)
+    say(reign, 'PlayerRecall', 'council', 'You recall <name> from exile. The court does not pretend it was nothing.', {
+      name: labelOf(person),
+    })
+  } else if (choice === 'muster') {
+    reign.morale = Math.min(100, reign.morale + 8)
+    say(reign, 'PlayerMuster', 'council', 'You muster the <court> before the battle. Morale rises.', {})
+  } else if (choice === 'invest' && quiet) {
+    if (!payStanding(reign, 5)) return false
+    quiet.influence += 8
+    say(reign, 'PlayerInvest', 'council', 'You invest in <name>. Their influence rises.', { name: labelOf(quiet) })
+  } else if (choice === 'arm' && loud) {
+    loud.elo += 40
+    say(reign, 'PlayerArm', 'council', 'You arm <name> before the battle. Their Elo rises.', { name: labelOf(loud) })
+  } else if (choice === 'pardon' && quiet) {
+    for (const person of reign.people) {
+      person.grievance[quiet.id] = Math.max(0, (person.grievance[quiet.id] ?? 0) - 5)
+    }
+    say(reign, 'PlayerPardon', 'council', 'You pardon <name>. Grievance against them thins.', { name: labelOf(quiet) })
+  } else if (choice === 'discipline' && loud) {
+    loud.influence = Math.max(8, loud.influence - (reign.overmightyId === loud.id ? 12 : 5))
+    loud.loyalty = Math.max(0, loud.loyalty - 3)
+    say(reign, 'PlayerDiscipline', 'council', 'You discipline <name> before the battle.', { name: labelOf(loud) })
+    reviewOvermighty(reign)
+  } else if (choice === 'feast') {
+    if (!payStanding(reign, 2)) return false
+    for (const person of living(reign)) person.loyalty = Math.min(100, person.loyalty + 3)
+    reign.morale = Math.min(100, reign.morale + 4)
+    say(reign, 'PlayerFeast', 'council', 'You hold a feast before the battle. Loyalty spreads.', {})
+  } else if (choice === 'tithe') {
+    reign.standing = Math.min(100, reign.standing + 6)
+    reign.morale = Math.max(0, reign.morale - 4)
+    say(reign, 'PlayerTithe', 'council', 'You raise a war tithe. Standing rises; morale does not love the levy.', {})
+  } else if (choice === 'sanctuary' && quiet) {
+    for (const person of reign.people) {
+      delete person.grievance[quiet.id]
+    }
+    quiet.loyalty = Math.min(100, quiet.loyalty + 5)
+    say(reign, 'PlayerSanctuary', 'council', 'You give <name> sanctuary. Grievance against them is struck from the council.', {
+      name: labelOf(quiet),
+    })
+  } else if (choice === 'proclaim') {
+    reign.morale = Math.min(100, reign.morale + 5)
+    reign.standing = Math.min(100, reign.standing + 2)
+    say(reign, 'PlayerProclaim', 'council', 'You proclaim the reign before the battle. The enemy will read it.', {})
   } else {
     return false
   }

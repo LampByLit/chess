@@ -357,6 +357,7 @@ describe('standing and titles', () => {
     if (!heir) return
     heir.heir = true
     const before = heir.elo
+    if (!reign.councilOffered.includes('train')) reign.councilOffered.push('train')
     expect(councilOptions(reign).some((option) => option.id === 'train')).toBe(true)
     expect(chooseCouncil(reign, 'train')).toBe(true)
     expect(heir.elo).toBe(before + 240)
@@ -395,12 +396,30 @@ describe('avatars and words', () => {
   it('allows one highlighted act before the battle', () => {
     const reign = createReign(8)
     expect(councilOptions(reign).length).toBeGreaterThan(1)
-    expect(chooseCouncil(reign, 'favor')).toBe(true)
-    expect(reign.councilAct).toBe('favor')
-    expect(chooseCouncil(reign, 'snub')).toBe(false)
+    const offered = councilOptions(reign)[0]
+    expect(offered).toBeTruthy()
+    if (!offered) return
+    expect(chooseCouncil(reign, offered.id)).toBe(true)
+    expect(reign.councilAct).toBe(offered.id)
+    const second = councilOptions(reign)[0]
+    if (second) expect(chooseCouncil(reign, second.id)).toBe(false)
     expect(swearOath(reign)).toBe(false)
     const act = [...reign.events].reverse().find((event) => event.highlight)
-    expect(act?.text.toLowerCase()).toContain('favor')
+    expect(act?.text.length).toBeGreaterThan(4)
+  })
+
+  it('draws a different political menu for each reign and each battle', () => {
+    const first = createReign(41).councilOffered
+    const second = createReign(42).councilOffered
+    expect(first.length).toBeGreaterThanOrEqual(5)
+    expect(second.length).toBeGreaterThanOrEqual(5)
+    expect(first).not.toEqual(second)
+    const reign = createReign(43)
+    const before = [...reign.councilOffered]
+    reign.phase = 'play'
+    finishBattle(reign, 'draw')
+    advance(reign)
+    expect(reign.councilOffered).not.toEqual(before)
   })
 
   it('counts and trims model words', () => {

@@ -1,3 +1,4 @@
+import { ensureCouncilOffered } from './reign'
 import type { Reign } from './types'
 
 const KEY = 'court-chess-reign-v1'
@@ -18,6 +19,8 @@ export function loadReign(): Reign | null {
     if (!parsed.consultUses || typeof parsed.consultUses !== 'object') parsed.consultUses = {}
     if (typeof parsed.shownHintId !== 'string') parsed.shownHintId = ''
     if (typeof parsed.councilAct !== 'string') parsed.councilAct = ''
+    if (!Array.isArray(parsed.councilOffered)) parsed.councilOffered = []
+    ensureCouncilOffered(parsed as Reign)
     if (typeof parsed.handNamed !== 'boolean') {
       parsed.handNamed = parsed.phase !== 'council' && typeof parsed.handId === 'string' && parsed.handId !== ''
       if (parsed.phase === 'council') parsed.handId = ''

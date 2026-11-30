@@ -82,7 +82,27 @@ export interface ChronicleEvent {
   highlight?: boolean
 }
 
-export type CouncilChoice = 'swear' | 'favor' | 'snub' | 'abroad' | 'notice' | 'heir' | 'train'
+export type CouncilChoice =
+  | 'swear'
+  | 'favor'
+  | 'snub'
+  | 'abroad'
+  | 'notice'
+  | 'heir'
+  | 'train'
+  | 'break'
+  | 'counsel'
+  | 'exile'
+  | 'recall'
+  | 'muster'
+  | 'invest'
+  | 'arm'
+  | 'pardon'
+  | 'discipline'
+  | 'feast'
+  | 'tithe'
+  | 'sanctuary'
+  | 'proclaim'
 
 export interface Attacker {
   name: string
@@ -131,6 +151,7 @@ export interface Reign {
   feud: { a: string; b: string } | null
   oath: { a: string; b: string } | null
   councilAct: CouncilChoice | ''
+  councilOffered: CouncilChoice[]
   overmightyId: string
   sentAbroadId: string
   abroadCooldown: number

@@ -219,9 +219,6 @@ export default function App() {
   const home = traditionById(reign.tradition)
   const war = traditionById(reign.attacker.conflict || reign.tradition)
   const acts = councilOptions(reign)
-  const handCandidates = reign.people.filter(
-    (person) => person.alive && !person.exiled && person.office !== 'king' && person.id !== reign.sentAbroadId,
-  )
   const king = reign.people.find((person) => person.office === 'king') ?? reign.people[0]
   const chosenId = selected ? (reign.occupants[selected] ?? '') : ''
   const court = orderedCourt(reign, sortBy)
@@ -256,6 +253,19 @@ export default function App() {
             {person.office === 'king' ? ' · your king' : ''}
             {person.id === game.handId ? ' · the Hand' : ''}
           </p>
+          {game.phase === 'council' &&
+          person.alive &&
+          !person.exiled &&
+          person.office !== 'king' &&
+          person.id !== game.sentAbroadId ? (
+            <button
+              type="button"
+              className={game.handId === person.id ? 'primary' : 'tonal'}
+              onClick={() => update((current) => void nameHand(current, person.id))}
+            >
+              {game.handId === person.id ? 'Named Hand' : 'Name Hand'}
+            </button>
+          ) : null}
           {game.phase === 'play' &&
           person.alive &&
           !person.exiled &&
@@ -363,21 +373,8 @@ export default function App() {
                 <p>
                   {war.title}. {reign.attacker.name || 'An enemy'} comes for {reign.attacker.stake}.
                 </p>
-                <p className="hint">Name the Hand. The battle stays closed until you do.</p>
-                <ul className="choices">
-                  {handCandidates.map((person) => (
-                    <li key={person.id}>
-                      <button
-                        type="button"
-                        className={reign.handId === person.id ? 'primary' : 'tonal'}
-                        onClick={() => update((current) => void nameHand(current, person.id))}
-                      >
-                        {reign.handId === person.id ? `${labelOf(person)} is the Hand` : `Name ${labelOf(person)} the Hand`}
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-                <p className="hint">Choose one act. It is marked in the chronicle, and the others wait until the next battle.</p>
+                <p className="hint">Name the Hand on a living officer’s card. The battle stays closed until you do.</p>
+                <p className="hint">Choose one act from those offered. It is marked in the chronicle.</p>
                 {reign.councilAct ? (
                   <p className="hint">That is your act for this battle.</p>
                 ) : (
@@ -396,7 +393,7 @@ export default function App() {
                   <button
                     type="button"
                     className="primary"
-                    disabled={busy || !handCandidates.some((person) => person.id === reign.handId)}
+                    disabled={busy || !reign.handNamed}
                     onClick={() => void openBattle()}
                   >
                     Open the battle
