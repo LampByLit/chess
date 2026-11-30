@@ -307,7 +307,7 @@ export default function App() {
           person.alive &&
           !person.exiled &&
           person.id !== game.sentAbroadId &&
-          !game.spentHints.includes(person.id) ? (
+          (game.consultUses[person.id] ?? 0) < (person.id === game.handId ? 10 : 1) ? (
             game.shownHintId === person.id && shownHint ? (
               <>
                 <button type="button" className="primary" disabled={busy} onClick={() => heed(shownHint)}>
@@ -319,7 +319,7 @@ export default function App() {
               </>
             ) : (
               <button type="button" onClick={() => update((current) => void consult(current, person.id))}>
-                Consult
+                {person.id === game.handId ? `Consult (${10 - (game.consultUses[person.id] ?? 0)})` : 'Consult'}
               </button>
             )
           ) : null}

@@ -15,6 +15,7 @@ export function loadReign(): Reign | null {
     if (typeof parsed.playerName !== 'string' || parsed.playerName.trim() === '') parsed.playerName = 'The sovereign'
     if (!parsed.hints || typeof parsed.hints !== 'object') parsed.hints = {}
     if (!Array.isArray(parsed.spentHints)) parsed.spentHints = []
+    if (!parsed.consultUses || typeof parsed.consultUses !== 'object') parsed.consultUses = {}
     if (typeof parsed.shownHintId !== 'string') parsed.shownHintId = ''
     if (typeof parsed.councilAct !== 'string') parsed.councilAct = ''
     if (typeof parsed.accent !== 'number') parsed.accent = Math.abs(parsed.seed ?? 1) % 360

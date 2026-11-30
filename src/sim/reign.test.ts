@@ -231,6 +231,22 @@ describe('play', () => {
     expect(consult(reign, queen.id)).toBe(false)
   })
 
+  it('lets the Hand offer ten consultations', () => {
+    const reign = createReign(12)
+    reign.phase = 'play'
+    reign.lastLines = [{ move: 'e2e4', cp: 30, pv: ['e2e4'] }]
+    const queen = reign.people.find((person) => person.office === 'queen')
+    expect(queen).toBeTruthy()
+    if (!queen) return
+    reign.handId = queen.id
+    expect(consult(reign, queen.id)).toBe(true)
+    reign.consultUses[queen.id] = 9
+    expect(playWhite(reign, 'e2', 'e4')).toBe('continue')
+    expect(reign.consultUses[queen.id]).toBe(10)
+    expect(reign.spentHints).toContain(queen.id)
+    expect(consult(reign, queen.id)).toBe(false)
+  })
+
   it('ignores an illegal confirm instead of throwing', () => {
     const reign = createReign(4)
     reign.phase = 'play'

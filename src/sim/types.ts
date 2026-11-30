@@ -143,6 +143,7 @@ export interface Reign {
   discourseMoves: number
   hints: Record<string, string>
   spentHints: string[]
+  consultUses: Record<string, number>
   shownHintId: string
   privateCounsel: string[]
   lastLines: EngineLine[]
@@ -160,6 +161,7 @@ export interface Reign {
 
 export const START_FEN = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1'
 export const MAX_RESIGNATIONS = 3
+export const HAND_CONSULTS = 10
 
 export const OFFICES: { office: Office; piece: Piece; home: string; title: string }[] = [
   { office: 'king', piece: 'k', home: 'e1', title: 'King' },

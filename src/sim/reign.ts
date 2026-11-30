@@ -210,6 +210,7 @@ export function createReign(seed: number): Reign {
     discourseMoves: 0,
     hints: {},
     spentHints: [],
+    consultUses: {},
     shownHintId: '',
     privateCounsel: [],
     lastLines: [],
@@ -250,6 +251,7 @@ function placeCourt(reign: Reign) {
   reign.fen = START_FEN
   reign.hints = {}
   reign.spentHints = []
+  reign.consultUses = {}
   reign.shownHintId = ''
 }
 
@@ -1113,11 +1115,25 @@ export function playWhite(reign: Reign, from: string, to: string): 'continue' | 
   return outcome
 }
 
+function consultBudget(reign: Reign, id: string) {
+  return id === reign.handId ? 10 : 1
+}
+
 function spendHints(reign: Reign, uci: string) {
   for (const [id, hint] of Object.entries(reign.hints)) {
-    if (hint === uci && !reign.spentHints.includes(id)) reign.spentHints.push(id)
+    if (hint !== uci) continue
+    const used = reign.consultUses[id] ?? 0
+    if (used >= consultBudget(reign, id)) continue
+    reign.consultUses[id] = used + 1
+    if (reign.consultUses[id] >= consultBudget(reign, id)) {
+      if (!reign.spentHints.includes(id)) reign.spentHints.push(id)
+    } else {
+      delete reign.hints[id]
+    }
   }
-  if (reign.shownHintId && reign.spentHints.includes(reign.shownHintId)) reign.shownHintId = ''
+  if (reign.shownHintId && (!reign.hints[reign.shownHintId] || reign.spentHints.includes(reign.shownHintId))) {
+    reign.shownHintId = ''
+  }
 }
 
 function sanOfUci(fen: string, uci: string): string {
@@ -1151,6 +1167,7 @@ function canPlay(fen: string, uci: string) {
 /** One engine move for this officer, locked for the rest of the battle. */
 export function consult(reign: Reign, personId: string): boolean {
   if (reign.phase !== 'play') return false
+  if ((reign.consultUses[personId] ?? 0) >= consultBudget(reign, personId)) return false
   if (reign.spentHints.includes(personId)) return false
   const person = personById(reign, personId)
   if (!person || !person.alive || person.exiled || person.id === reign.sentAbroadId) return false
